@@ -73,6 +73,11 @@ class Ime2DirectConv2dQuantizeChannelTest
             input_mc = std::max<int64_t>(input_mc, static_cast<int64_t>(std::ceil(static_cast<double>(m) / 8)) + 1);
         }
 
+        if constexpr (kernel_h == 5 && kernel_w == 5) {
+            // Only the physical panels intersecting the valid receptive field.
+            input_mc = (m + kernel_w - 1 + mr - 1) / mr;
+        }
+
         int64_t feature_batch_stride = input_h * input_mc * mr * kc * kr;
         int64_t oc_stride            = kc * kr * kernel_h * kernel_w;
         int64_t output_batch_stride  = h * m * n;
@@ -261,6 +266,13 @@ ime2_generate_direct_conv2d_quantize_channel_k5x5_cases() {
         { 1, 5, 32, 64, 1  },
         { 1, 2, 16, 32, 17 },
         { 1, 2, 7,  33, 24 },
+        { 1, 1, 1,  1,  2  },
+        { 1, 1, 12, 33, 17 }, // Last tap stays in the current panel.
+        { 1, 1, 13, 33, 17 }, // Last tap crosses into the next panel.
+        { 2, 3, 17, 65, 33 },
+        { 1, 2, 28, 63, 32 },
+        { 1, 1, 29, 64, 49 },
+        { 1, 1, 15, 17, 1  },
     };
     // clang-format on
 }
