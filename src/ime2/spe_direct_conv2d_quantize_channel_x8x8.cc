@@ -296,7 +296,7 @@ void run_conv7x7_stride2(MEMREF_ARGDEF_STRIDEN_CXX(int8_t, feature, 4),
     (void) m_start;
     constexpr int64_t mr = 16 / 2, nr = 32, kr = 16;
 
-    SPE_ASSERT(k <= kr);
+    SPE_ASSERT(k > 0);
     const int64_t kc  = (k + kr - 1) / kr;
     const size_t  nci = n_start / nr;
 

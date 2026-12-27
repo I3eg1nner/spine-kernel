@@ -7,6 +7,7 @@
 #include "spe_kernel_helper.h"
 
 #include <algorithm>
+#include <cstring>
 #include <type_traits>
 
 namespace mlir::speir::spekernel::ime1 {
@@ -68,6 +69,16 @@ static inline void DirectSquare8x16(MEMREF_ARGDEF_STRIDEN_CXX(int8_t, feature, 4
     auto *                   out_ptr     = static_cast<int8_t *>(out) + out_offset;
     static constexpr int32_t zero[nr]{};
 
+    // A group-local bias can end at the last valid channel. The assembly
+    // loads a full block, so pad the final block once per call.
+    alignas(32) float tail_bias[nr];
+    const auto *      bias_base = reinterpret_cast<const int8_t *>(p.AddBias.bias);
+    if (bias_base && n > 0 && n % nr) {
+        const auto last = n_start / nr + n / nr;
+        std::memcpy(tail_bias, bias_base + last * p.AddBias.bias_stride_0, (n % nr) * sizeof(float));
+        std::fill(tail_bias + n % nr, tail_bias + nr, 0.0f);
+    }
+
     for (int64_t bi = 0; bi < b; ++bi) {
         for (int64_t hi = 0; hi < h; ++hi) {
             const auto * row = feature_ptr + bi * feature_stride[0] + hi * Stride * feature_stride[1];
@@ -80,9 +91,9 @@ static inline void DirectSquare8x16(MEMREF_ARGDEF_STRIDEN_CXX(int8_t, feature, 4
                     const size_t cols = std::min(n - ni, nr);
                     auto *       c    = reinterpret_cast<Out *>(dst + mi * out_stride[2]) + ni;
                     const auto   nc   = (n_start + ni) / nr;
-                    const auto * bias = p.AddBias.bias ? reinterpret_cast<const int8_t *>(p.AddBias.bias) +
-                                                             nc * p.AddBias.bias_stride_0 :
-                                                         nullptr;
+                    const auto * bias = bias_base ? (cols == nr ? bias_base + nc * p.AddBias.bias_stride_0 :
+                                                                  reinterpret_cast<const int8_t *>(tail_bias)) :
+                                                    nullptr;
                     const auto * sum =
                         p.MMT4D.cols_sum ?
                             reinterpret_cast<const int32_t *>(reinterpret_cast<const int8_t *>(p.MMT4D.cols_sum) +

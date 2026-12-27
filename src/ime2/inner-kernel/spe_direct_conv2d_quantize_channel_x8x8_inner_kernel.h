@@ -2023,7 +2023,10 @@ SPINE_FORCE_INLINE void _spe_sliding_gemm_impl_h2m8n32k16_conv3x3_s1(size_t     
         "vfmul.vv             v24, v24, v8                    \n\t" \
         "blez                 %[BIAS], CLIP%=                 \n\t" \
         "vsetvli              t0, zero, e32, m1, tu, mu       \n\t" \
+        "vmv.v.i              v0, 0                           \n\t" \
+        "vsetvli              t0, %[N], e32, m1, tu, mu       \n\t" \
         "vle32.v              v0, (%[BIAS])                   \n\t" \
+        "vsetvli              t0, zero, e32, m1, tu, mu       \n\t" \
         "smt.vpack.vv         v4, v0, v0, 2                   \n\t" \
         "smt.vpack.vv         v6, v4, v4, 3                   \n\t" \
         "smt.vpack.vv         v0, v5, v5, 3                   \n\t" \
@@ -2127,7 +2130,7 @@ SPINE_FORCE_INLINE void _spe_sliding_gemm_impl_16x32c16_conv7x7_stride2(size_t  
                                                                         float           max_f) {
     SPE_ASSERT(m <= 8);
     SPE_ASSERT(n <= 32);
-    SPE_ASSERT(kc == 1);
+    SPE_ASSERT(kc > 0);
 
     if constexpr (std::is_same_v<OutType, int8_t>) {
         (void) min_f;
