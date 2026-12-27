@@ -333,7 +333,7 @@ using spe_dwconv_nc_quantize_channel_function_def = std::function<void(
 - 5×5 S1 每行只需 `q(m+4,16)` 个宽度块。最后一块有效输出列不超过 12 时，额外加载复用当前块，未写出的行不依赖下一块。
 - 1×3、1×5、1×7、1×11 使用固定展开，每段为末块预留一个额外的 16 列块。
 - 2D 的 [7×7、步幅 2](../../src/ime2/inner-kernel/spe_direct_conv2d_quantize_channel_x8x8_inner_kernel.h#L1969) 和 [8 列块、slide_h=2](../../src/ime2/inner-kernel/spe_direct_conv2d_quantize_channel_x8x8_inner_kernel.h#L1396) 都有跨块读取，分别见[加载 a3](../../src/ime2/micro-kernel/spe_direct_conv2d_quantize_channel_x8x8_asm.h#L1094)和[加载 a2](../../src/ime2/micro-kernel/spe_direct_conv2d_quantize_channel_x8x8_asm.h#L785)。每行建议保留 `max(q(W,mb),q(m,8)+1)` 块，mb 分别为 16 和 8。另核对[注册组合及尺寸限制](#spe_direct_conv2d_quantize_v2)。
-- 逐列比例、补偿和启用的偏置按完整输出通道块准备，起点为 0 且紧排时每数组 `nc*nb` 项。例如 7×7 会[加载整向量比例](../../src/ime2/inner-kernel/spe_direct_conv2d_quantize_channel_x8x8_inner_kernel.h#L1992)，不能只按最后一块的有效列数准备。
+- 逐列比例和补偿按完整输出通道块准备，起点为 0 且紧排时每数组 `nc*nb` 项。启用的偏置一般也按整块准备，5×5 S1 和 7×7 S2 的偏置只需覆盖组内有效输出列。例如 7×7 会[加载整向量比例](../../src/ime2/inner-kernel/spe_direct_conv2d_quantize_channel_x8x8_inner_kernel.h#L1992)，不能只按最后一块的有效列数准备。
 
 ## 直卷积的空间与字节步长
 
