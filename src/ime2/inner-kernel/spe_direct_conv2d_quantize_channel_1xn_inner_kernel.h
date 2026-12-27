@@ -35,11 +35,11 @@ static_assert(offsetof(SpeDirectConv1xnArgs, min_i) == 56);
 static_assert(offsetof(SpeDirectConv1xnArgs, max_i) == 60);
 static_assert(offsetof(SpeDirectConv1xnArgs, zero_point) == 64);
 
-// Fixed 1x3/5/7/11, stride one. The assembler emits 3, 4+1, 4+3 or 4+4+3
-// taps per KC with no width loop or runtime tail dispatch. Each additional
+// Fixed 1x3/5/7/11 and 5x5, stride one. The assembler emits 3, 4+1, 4+3 or 4+4+3
+// taps per row with no width loop or runtime tail dispatch. Each additional
 // group advances the activation window by 4 rows (64 bytes). The next MC
 // tile is enough for all lookahead, including the third group of 1x11.
-template <typename OutType, size_t KW>
+template <typename OutType, size_t KH, size_t KW>
 inline void spe_direct_conv2d_quantize_channel_m16n32k16_1xn_kernel(  //
     const void *    a_ptr,
     const void *    w_ptr,
@@ -47,6 +47,7 @@ inline void spe_direct_conv2d_quantize_channel_m16n32k16_1xn_kernel(  //
     size_t          m_remain,
     size_t          n_remain,
     size_t          kc,
+    int64_t         a_row_stride,
     int64_t         a_tile_stride,
     int64_t         c_stride,
     const float *   scale_ptr,
@@ -57,6 +58,7 @@ inline void spe_direct_conv2d_quantize_channel_m16n32k16_1xn_kernel(  //
     int32_t         min_i,
     int32_t         max_i,
     int32_t         zero_point) {
+    static_assert(KH == 1 || (KH == 5 && KW == 5));
     static_assert(KW == 3 || KW == 5 || KW == 7 || KW == 11);
     const int8_t *               a_base = reinterpret_cast<const int8_t *>(a_ptr);
     const int8_t *               b      = reinterpret_cast<const int8_t *>(w_ptr);
@@ -103,11 +105,27 @@ inline void spe_direct_conv2d_quantize_channel_m16n32k16_1xn_kernel(  //
     SPE_1XN_DOT_PREFETCH("smt.vmadot2") \
     SPE_1XN_DOT_PREFETCH("smt.vmadot3")
 
+// A grouped 5x5 call may end at an unpadded bias/scale/correction tail.
+// Keep inactive lanes zero while restoring full VL for the accumulator layout.
+#define SPE_1XN_LOAD_CHANNELS                        \
+    ".if        %c[kh] == 5                    \n\t" \
+    "ld         t6, 48(%[ctx])                 \n\t" \
+    "vmv.v.i    v0, 0                          \n\t" \
+    "vsetvli    t0, t6, e32, m1, tu, mu        \n\t" \
+    ".endif                                    \n\t" \
+    "vle32.v    v0, (t1)                       \n\t" \
+    ".if        %c[kh] == 5                    \n\t" \
+    "vsetvli    t0, zero, e32, m1, tu, mu      \n\t" \
+    ".endif                                    \n\t"
+
+// B walks [KC, KH, KW, 32, 16] continuously. Save the first row in t5
+// so the next KC starts one 16x16 block (256 bytes) past this KC.
+// The assembler omits the row loop for all existing 1xKW instances.
 #define SPE_1XN_COMMON_BODY \
     "ld         t1, 32(%[ctx])                 \n\t" /* col_sum */              \
     "beqz       t1, ZERO_INIT%=                \n\t"                            \
     "vsetvli    t0, zero, e32, m1, ta, ma      \n\t"                            \
-    "vle32.v    v0, (t1)                       \n\t"                            \
+    SPE_1XN_LOAD_CHANNELS                                                       \
     "smt.vpack.vv v2, v0, v0, 2                \n\t"                            \
     "smt.vpack.vv v4, v2, v2, 3                \n\t"                            \
     "smt.vpack.vv v6, v3, v3, 3                \n\t"                            \
@@ -146,6 +164,11 @@ inline void spe_direct_conv2d_quantize_channel_m16n32k16_1xn_kernel(  //
     "li         t3, 64                         \n\t"                            \
                                                                                 \
     "K_LOOP%=:                                 \n\t"                            \
+    ".if        %c[kh] == 5                    \n\t"                            \
+    "mv         t5, %[a_base]                  \n\t"                            \
+    "li         t4, 5                          \n\t"                            \
+    "KH_LOOP%=:                                \n\t"                            \
+    ".endif                                    \n\t"                            \
     "add        t2, %[a_base], %[a_ts]         \n\t"                            \
     "vle8.v     v0, (%[a_base])                \n\t"                            \
     "addi       t1, %[a_base], 128             \n\t"                            \
@@ -177,6 +200,12 @@ inline void spe_direct_conv2d_quantize_channel_m16n32k16_1xn_kernel(  //
     SPE_1XN_DOT_PREFETCH("smt.vmadot1")                                         \
     SPE_1XN_DOT_FINAL("smt.vmadot2")                                            \
     ".endif                                    \n\t"                            \
+    ".if        %c[kh] == 5                    \n\t"                            \
+    "add        %[a_base], %[a_base], %[a_rs]  \n\t"                            \
+    "addi       t4, t4, -1                     \n\t"                            \
+    "bnez       t4, KH_LOOP%=                  \n\t"                            \
+    "mv         %[a_base], t5                  \n\t"                            \
+    ".endif                                    \n\t"                            \
     "addi       %[a_base], %[a_base], 256      \n\t"                            \
     "addi       %[kc], %[kc], -1               \n\t"                            \
     "bnez       %[kc], K_LOOP%=                \n\t"                            \
@@ -195,7 +224,7 @@ inline void spe_direct_conv2d_quantize_channel_m16n32k16_1xn_kernel(  //
     "vfcvt.f.x.v v23, v23                      \n\t"                            \
     "vfcvt.f.x.v v24, v24                      \n\t"                            \
     "vfcvt.f.x.v v25, v25                      \n\t"                            \
-    "vle32.v     v0, (t1)                      \n\t"                            \
+    SPE_1XN_LOAD_CHANNELS                                                       \
     "vfcvt.f.x.v v26, v26                      \n\t"                            \
     "vfcvt.f.x.v v27, v27                      \n\t"                            \
     "vfcvt.f.x.v v28, v28                      \n\t"                            \
@@ -225,7 +254,7 @@ inline void spe_direct_conv2d_quantize_channel_m16n32k16_1xn_kernel(  //
                                                                                 \
     "ld          t1, 24(%[ctx])                \n\t" /* bias */                 \
     "beqz        t1, BIAS_DONE%=               \n\t"                            \
-    "vle32.v     v0, (t1)                      \n\t"                            \
+    SPE_1XN_LOAD_CHANNELS                                                       \
     "smt.vpack.vv v2, v0, v0, 2                \n\t"                            \
     "smt.vpack.vv v4, v2, v2, 3                \n\t"                            \
     "smt.vpack.vv v6, v3, v3, 3                \n\t"                            \
@@ -333,59 +362,59 @@ inline void spe_direct_conv2d_quantize_channel_m16n32k16_1xn_kernel(  //
     "    v31, (t1)                      \n\t"               \
     "STORE_DONE%=:                             \n\t"
 
+#define SPE_1XN_INPUTS [kh] "i"(KH), [kw] "i"(KW), [a_rs] "r"(a_row_stride), [a_ts] "r"(a_tile_stride), [ctx] "r"(ctx)
+
     if constexpr (std::is_same_v<OutType, float>) {
-        __asm__ volatile(
-            SPE_1XN_COMMON_BODY
-            "vsetvli    t0, zero, e32, m8, tu, mu      \n\t"
-            "vfmax.vf   v16, v16, %[min_f]             \n\t"
-            "vfmax.vf   v24, v24, %[min_f]             \n\t"
-            "vfmin.vf   v16, v16, %[max_f]             \n\t"
-            "vfmin.vf   v24, v24, %[max_f]             \n\t"
-            "ld         t2, 40(%[ctx])                 \n\t" /* m_remain */
-            "ld         t4, 48(%[ctx])                 \n\t" /* n_remain */
-            "beqz       t2, STORE_DONE%=               \n\t"
-            "beqz       t4, STORE_DONE%=               \n\t"
-            "vsetvli    t0, t4, e32, m1, tu, mu        \n\t" SPE_1XN_STORE_ROWS("vse32.v")
-            : [a_base] "+&r"(a_base), [b] "+&r"(b), [kc] "+&r"(kc)
-            : [kw] "i"(KW), [a_ts] "r"(a_tile_stride), [ctx] "r"(ctx), [min_f] "f"(min_f), [max_f] "f"(max_f)
-            : "memory", "cc", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7",
-              "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22",
-              "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31");
+        __asm__ volatile(SPE_1XN_COMMON_BODY
+                         "vsetvli    t0, zero, e32, m8, tu, mu      \n\t"
+                         "vfmax.vf   v16, v16, %[min_f]             \n\t"
+                         "vfmax.vf   v24, v24, %[min_f]             \n\t"
+                         "vfmin.vf   v16, v16, %[max_f]             \n\t"
+                         "vfmin.vf   v24, v24, %[max_f]             \n\t"
+                         "ld         t2, 40(%[ctx])                 \n\t" /* m_remain */
+                         "ld         t4, 48(%[ctx])                 \n\t" /* n_remain */
+                         "beqz       t2, STORE_DONE%=               \n\t"
+                         "beqz       t4, STORE_DONE%=               \n\t"
+                         "vsetvli    t0, t4, e32, m1, tu, mu        \n\t" SPE_1XN_STORE_ROWS("vse32.v")
+                         : [a_base] "+&r"(a_base), [b] "+&r"(b), [kc] "+&r"(kc)
+                         : SPE_1XN_INPUTS, [min_f] "f"(min_f), [max_f] "f"(max_f)
+                         : "memory", "cc", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "v0", "v1", "v2", "v3", "v4", "v5",
+                           "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19",
+                           "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31");
     } else if constexpr (std::is_same_v<OutType, _spe_fp16_>) {
-        __asm__ volatile(
-            SPE_1XN_COMMON_BODY
-            "vsetvli      t0, zero, e32, m8, tu, mu      \n\t"
-            "vfmax.vf     v16, v16, %[min_f]             \n\t"
-            "vfmax.vf     v24, v24, %[min_f]             \n\t"
-            "vfmin.vf     v16, v16, %[max_f]             \n\t"
-            "vfmin.vf     v24, v24, %[max_f]             \n\t"
-            "vsetvli      t0, zero, e16, mf2, tu, mu     \n\t"
-            "vfncvt.f.f.w v16, v16                       \n\t"
-            "vfncvt.f.f.w v17, v17                       \n\t"
-            "vfncvt.f.f.w v18, v18                       \n\t"
-            "vfncvt.f.f.w v19, v19                       \n\t"
-            "vfncvt.f.f.w v20, v20                       \n\t"
-            "vfncvt.f.f.w v21, v21                       \n\t"
-            "vfncvt.f.f.w v22, v22                       \n\t"
-            "vfncvt.f.f.w v23, v23                       \n\t"
-            "vfncvt.f.f.w v24, v24                       \n\t"
-            "vfncvt.f.f.w v25, v25                       \n\t"
-            "vfncvt.f.f.w v26, v26                       \n\t"
-            "vfncvt.f.f.w v27, v27                       \n\t"
-            "vfncvt.f.f.w v28, v28                       \n\t"
-            "vfncvt.f.f.w v29, v29                       \n\t"
-            "vfncvt.f.f.w v30, v30                       \n\t"
-            "vfncvt.f.f.w v31, v31                       \n\t"
-            "ld           t2, 40(%[ctx])                 \n\t" /* m_remain */
-            "ld           t4, 48(%[ctx])                 \n\t" /* n_remain */
-            "beqz         t2, STORE_DONE%=               \n\t"
-            "beqz         t4, STORE_DONE%=               \n\t"
-            "vsetvli      t0, t4, e16, mf2, tu, mu       \n\t" SPE_1XN_STORE_ROWS("vse16.v")
-            : [a_base] "+&r"(a_base), [b] "+&r"(b), [kc] "+&r"(kc)
-            : [kw] "i"(KW), [a_ts] "r"(a_tile_stride), [ctx] "r"(ctx), [min_f] "f"(min_f), [max_f] "f"(max_f)
-            : "memory", "cc", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7",
-              "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22",
-              "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31");
+        __asm__ volatile(SPE_1XN_COMMON_BODY
+                         "vsetvli      t0, zero, e32, m8, tu, mu      \n\t"
+                         "vfmax.vf     v16, v16, %[min_f]             \n\t"
+                         "vfmax.vf     v24, v24, %[min_f]             \n\t"
+                         "vfmin.vf     v16, v16, %[max_f]             \n\t"
+                         "vfmin.vf     v24, v24, %[max_f]             \n\t"
+                         "vsetvli      t0, zero, e16, mf2, tu, mu     \n\t"
+                         "vfncvt.f.f.w v16, v16                       \n\t"
+                         "vfncvt.f.f.w v17, v17                       \n\t"
+                         "vfncvt.f.f.w v18, v18                       \n\t"
+                         "vfncvt.f.f.w v19, v19                       \n\t"
+                         "vfncvt.f.f.w v20, v20                       \n\t"
+                         "vfncvt.f.f.w v21, v21                       \n\t"
+                         "vfncvt.f.f.w v22, v22                       \n\t"
+                         "vfncvt.f.f.w v23, v23                       \n\t"
+                         "vfncvt.f.f.w v24, v24                       \n\t"
+                         "vfncvt.f.f.w v25, v25                       \n\t"
+                         "vfncvt.f.f.w v26, v26                       \n\t"
+                         "vfncvt.f.f.w v27, v27                       \n\t"
+                         "vfncvt.f.f.w v28, v28                       \n\t"
+                         "vfncvt.f.f.w v29, v29                       \n\t"
+                         "vfncvt.f.f.w v30, v30                       \n\t"
+                         "vfncvt.f.f.w v31, v31                       \n\t"
+                         "ld           t2, 40(%[ctx])                 \n\t" /* m_remain */
+                         "ld           t4, 48(%[ctx])                 \n\t" /* n_remain */
+                         "beqz         t2, STORE_DONE%=               \n\t"
+                         "beqz         t4, STORE_DONE%=               \n\t"
+                         "vsetvli      t0, t4, e16, mf2, tu, mu       \n\t" SPE_1XN_STORE_ROWS("vse16.v")
+                         : [a_base] "+&r"(a_base), [b] "+&r"(b), [kc] "+&r"(kc)
+                         : SPE_1XN_INPUTS, [min_f] "f"(min_f), [max_f] "f"(max_f)
+                         : "memory", "cc", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "v0", "v1", "v2", "v3", "v4", "v5",
+                           "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19",
+                           "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31");
     } else {
         __asm__ volatile(SPE_1XN_COMMON_BODY
                          "lw         t3, 64(%[ctx])                 \n\t" /* zero_point */
@@ -440,12 +469,14 @@ inline void spe_direct_conv2d_quantize_channel_m16n32k16_1xn_kernel(  //
                          "beqz       t4, STORE_DONE%=               \n\t"
                          "vsetvli    t0, t4, e8, mf4, tu, mu        \n\t" SPE_1XN_STORE_ROWS("vse8.v")
                          : [a_base] "+&r"(a_base), [b] "+&r"(b), [kc] "+&r"(kc)
-                         : [kw] "i"(KW), [a_ts] "r"(a_tile_stride), [ctx] "r"(ctx)
+                         : SPE_1XN_INPUTS
                          : "memory", "cc", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "v0", "v1", "v2", "v3", "v4", "v5",
                            "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19",
                            "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31");
     }
 
+#undef SPE_1XN_INPUTS
+#undef SPE_1XN_LOAD_CHANNELS
 #undef SPE_1XN_STORE_ROWS
 #undef SPE_1XN_COMMON_BODY
 #undef SPE_1XN_FOUR

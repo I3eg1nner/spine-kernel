@@ -62,7 +62,7 @@ void spe_direct_conv2d_v2(A feature, const std::array<int64_t,4>& feature_stride
 | 16×32×16 | 1 | 7×7 | 2、2 | `int8_t`、`float` 或 `_spe_fp16_` | IME2 |
 | 8×32×16 | 2 | 3×3 | 1、1 | `int8_t`、`float` 或 `_spe_fp16_` | IME2 |
 
-**特化与陷阱**　工厂参数没有运行时的 `k` 和 `m`，因此命中后还要校验尺寸。IME2 的 7×7 特化按现有调试断言要求 `k≤16`。IME2 的 5×5 特化在 `k=1` 时要求 `m` 是 16 的倍数，且 `feature_stride[2]=256`、`weight_stride[0]=12800`、`out_stride[2]≥n×sizeof(out_type)`，单位为字节。
+**特化与陷阱**　工厂参数没有运行时的 `k` 和 `m`，因此命中后还要校验尺寸。IME2 的 7×7 特化按现有调试断言要求 `k≤16`。IME2 的 5×5 S1 对单通道和多通道共用固定 1×5 汇编，每个 KC 按实际输入行距依次计算五行，再前进到下一个 16 通道块。全部行和 KC 归约结束后只做一次后处理，支持 M、N 和 K 尾块。
 
 直调 `spe_direct_conv2d_quantize_v2` 使用上述浮点入口的参数顺序，保留逐输出通道的比例、列补偿和可选偏置。IME1 和 IME2 的标准 INT8 块共享同一份固定几何清单。1×KW 只注册 3、5、7、11，均为单位步幅。未注册的宽度在 scalar 也返回空。调用方须在打包权重前选择其他算法。原通用宽度实现已移除。
 
@@ -330,6 +330,7 @@ using spe_dwconv_nc_quantize_channel_function_def = std::function<void(
 
 宽度块数还要覆盖内核主动读入的下一块。以下是预留建议，按整块初始化尾部并按实际物理布局填写步长。
 
+- 5×5 S1 每行只需 `q(m+4,16)` 个宽度块。最后一块有效输出列不超过 12 时，额外加载复用当前块，未写出的行不依赖下一块。
 - 1×3、1×5、1×7、1×11 使用固定展开，每段为末块预留一个额外的 16 列块。
 - 2D 的 [7×7、步幅 2](../../src/ime2/inner-kernel/spe_direct_conv2d_quantize_channel_x8x8_inner_kernel.h#L1969) 和 [8 列块、slide_h=2](../../src/ime2/inner-kernel/spe_direct_conv2d_quantize_channel_x8x8_inner_kernel.h#L1396) 都有跨块读取，分别见[加载 a3](../../src/ime2/micro-kernel/spe_direct_conv2d_quantize_channel_x8x8_asm.h#L1094)和[加载 a2](../../src/ime2/micro-kernel/spe_direct_conv2d_quantize_channel_x8x8_asm.h#L785)。每行建议保留 `max(q(W,mb),q(m,8)+1)` 块，mb 分别为 16 和 8。另核对[注册组合及尺寸限制](#spe_direct_conv2d_quantize_v2)。
 - 逐列比例、补偿和启用的偏置按完整输出通道块准备，起点为 0 且紧排时每数组 `nc*nb` 项。例如 7×7 会[加载整向量比例](../../src/ime2/inner-kernel/spe_direct_conv2d_quantize_channel_x8x8_inner_kernel.h#L1992)，不能只按最后一块的有效列数准备。
