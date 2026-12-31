@@ -30,8 +30,9 @@ SPINE_FORCE_INLINE void _spe_permute_impl(       //
             std::conditional_t<element_bytes == 1, uint8_t,
                                std::conditional_t<element_bytes == 2, uint16_t,
                                                   std::conditional_t<element_bytes == 4, uint32_t, uint64_t>>>;
-        if (auto kernel = _spe_permute_select<elem_t, long_vlen>(in_size_0, in_size_1, in_stride_0)) {
-            return kernel(in_ptr, in_size_0, in_size_1, in_stride_0, out_ptr, out_stride_0);
+        if (_spe_permute_few_cols<elem_t, long_vlen>(in_ptr, in_size_0, in_size_1, in_stride_0, out_ptr,
+                                                     out_stride_0)) {
+            return;
         }
     }
 

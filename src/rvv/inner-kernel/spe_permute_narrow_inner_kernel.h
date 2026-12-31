@@ -187,17 +187,14 @@ SPE_PERMUTE_PACKED_3(64)
 
 #undef SPE_PERMUTE_PACKED_3
 
-// The kernels below are kept out of line so that their stack frames do not slow down the other shapes.
-#define SPE_PERMUTE_NOINLINE __attribute__((noinline))
-
-// Fewer than 8 rows: too little work to pay for vector start-up.
+// Fewer than 8 rows: too little work to pay for vector start-up. Inlined, because a call costs as much as the copy.
 template <typename T>
-SPE_PERMUTE_NOINLINE void _spe_permute_scalar(const uint8_t * in,
-                                              int64_t         rows,
-                                              int64_t         cols,
-                                              int64_t         in_stride,
-                                              uint8_t *       out,
-                                              int64_t         out_stride) {
+SPINE_FORCE_INLINE void _spe_permute_scalar(const uint8_t * in,
+                                            int64_t         rows,
+                                            int64_t         cols,
+                                            int64_t         in_stride,
+                                            uint8_t *       out,
+                                            int64_t         out_stride) {
     for (int64_t m = 0; m < rows; ++m) {
         const auto * src = reinterpret_cast<const T *>(in + m * in_stride);
         for (int64_t n = 0; n < cols; ++n) {
@@ -205,6 +202,9 @@ SPE_PERMUTE_NOINLINE void _spe_permute_scalar(const uint8_t * in,
         }
     }
 }
+
+// The kernels below are kept out of line so that their stack frames do not slow down the other shapes.
+#define SPE_PERMUTE_NOINLINE __attribute__((noinline))
 
 template <typename T>
 SPE_PERMUTE_NOINLINE void _spe_permute_segment(const uint8_t * in,
@@ -243,32 +243,46 @@ SPE_PERMUTE_NOINLINE void _spe_permute_packed(const uint8_t * in,
     }
 }
 
-using spe_permute_few_cols_t = void (*)(const uint8_t *, int64_t, int64_t, int64_t, uint8_t *, int64_t);
-
-// Picks a kernel for inputs with up to 16 columns, or nullptr to use _spe_permute_x*. The limits were measured on
+// Transposes inputs with up to 16 columns, or returns false to use _spe_permute_x*. The limits were measured on
 // K3 X100 (VLEN 256) and A100 (long_vlen, VLEN 1024), with data in and out of cache.
 template <typename T, bool long_vlen>
-SPINE_FORCE_INLINE spe_permute_few_cols_t _spe_permute_select(int64_t rows, int64_t cols, int64_t in_stride) {
+SPINE_FORCE_INLINE bool _spe_permute_few_cols(const uint8_t * in,
+                                              int64_t         rows,
+                                              int64_t         cols,
+                                              int64_t         in_stride,
+                                              uint8_t *       out,
+                                              int64_t         out_stride) {
     constexpr int64_t bytes        = sizeof(T);
     constexpr int64_t scalar_cols  = long_vlen ? (bytes == 8 ? 4 : 16) : (bytes <= 2 ? 8 : (bytes == 4 ? 3 : 1));
     constexpr int64_t segment_cols = bytes == 1 ? 16 : (bytes == 8 ? 3 : 4);
     if (rows < 8) {
-        return cols <= scalar_cols ? &_spe_permute_scalar<T> : nullptr;
+        if (cols > scalar_cols) {
+            return false;
+        }
+        _spe_permute_scalar<T>(in, rows, cols, in_stride, out, out_stride);
+        return true;
     }
     if constexpr (long_vlen) {
         if (cols <= 4 && in_stride == cols * bytes) {
             const bool supported = cols == 1 || (cols == 3 ? bytes > 1 : (cols > 0 && bytes < 8));
             if (supported) {
-                return &_spe_permute_packed<T>;
+                _spe_permute_packed<T>(in, rows, cols, in_stride, out, out_stride);
+                return true;
             }
         }
         if ((bytes == 2 || bytes == 4) && cols > 4 && cols <= 8 && rows <= 256) {
-            return &_spe_permute_scalar<T>;
+            _spe_permute_scalar<T>(in, rows, cols, in_stride, out, out_stride);
+            return true;
         }
     } else if (cols == 1 && rows >= 64 && in_stride == bytes) {
-        return &_spe_permute_packed<T>;
+        _spe_permute_packed<T>(in, rows, cols, in_stride, out, out_stride);
+        return true;
     }
-    return cols <= segment_cols && rows >= cols ? &_spe_permute_segment<T> : nullptr;
+    if (cols > segment_cols || rows < cols) {
+        return false;
+    }
+    _spe_permute_segment<T>(in, rows, cols, in_stride, out, out_stride);
+    return true;
 }
 
 #undef SPE_PERMUTE_NOINLINE
