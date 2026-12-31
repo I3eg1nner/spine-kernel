@@ -16,7 +16,7 @@
 
 #include "ime2/micro-kernel/spe_direct_conv2d_f16f16_asm.h"
 #include "ime2/micro-kernel/spe_mmt4d_asm.h"
-#include "spe_kernel_def.h"
+#include "spe_kernel_helper.h"  // IME2 FP16 dot instruction compatibility for SpacemiT Clang.
 
 #if defined(__riscv)
 
