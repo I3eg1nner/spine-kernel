@@ -1,48 +1,47 @@
 # spine-kernel 接口索引
 
-**OpenKernelFormat 0.3**　主库 0.5.0 · `384b00c` · C++17 · 77 个内核名
+**OpenKernelFormat 0.3**　主库 · C++17 · 71 个内核名
 
 [按需求选算子](#常用需求) · [按名称查接口](#专题导航) · [最小调用](#最小调用) · [13 个完整示例](#完整示例)
 
 [调用约定](#调用约定) · [工作区容量](#工作区容量) · [已知限制](#已知限制) · [构建与 K3 实测](#构建与验证) · [条目模板](TEMPLATE.md) · [使用指南](../SKILL.md)
 
-本页收录 `mlir::speir::spekernel` 的接口。使用 EP 扩展 `spekernel_ext` 时，先看[五个同名接口](#五个同名接口)，尤其注意 Softmax 的归约轴。
+本页收录 `mlir::speir::spekernel` 的接口。逐元素、量化、Softmax 和行归一化直接使用后端模板，见[二维接口迁移](#二维接口迁移)。
 
 在专题内展开“接口与模板参数”和“工厂查找参数与状态”。表中省略首参 [`march`](#架构与选择)，按顺序核对其余参数。V2 直调视图与工厂返回函数的原始指针参数见 [V2 适配器](#v2-视图和适配器)。
 
-同一行的后端与登记编号从左到右一一对应。编号仅适用于本次基线。例如 [int8 ReLU](pointwise.md#spe_unary_quantize) 的 scalar 是 `#299`，RVV 是 `#326`。核对[构建与实测结果](#按构建查看结果)时可据此定位[故障案例 OKF-001](pointwise.md#okf-001)。
+保留原工厂的接口沿用历史登记编号。下方构建记录仅对应各自的基线。
 
 ## 专题导航
 
 | 专题 | 接口数 | scalar | RVV | IME1 | IME2 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [逐元素与量化](#逐元素与量化) · [专题](pointwise.md) | 10 | 10 | 10 | 0 | 0 |
-| [访存与重排](#访存与重排) · [专题](memory.md) | 11 | 11 | 6 | 0 | 5 |
+| [逐元素与量化](#逐元素与量化) · [专题](pointwise.md) | 9 | 9 | 9 | 0 | 0 |
+| [访存与重排](#访存与重排) · [专题](memory.md) | 9 | 9 | 4 | 0 | 5 |
 | [规约](#规约) · [专题](reduce.md) | 14 | 14 | 8 | 0 | 0 |
-| [归一化与旋转位置编码](#归一化与旋转位置编码) · [专题](normalization.md) | 10 | 10 | 9 | 0 | 0 |
+| [归一化与旋转位置编码](#归一化与旋转位置编码) · [专题](normalization.md) | 7 | 7 | 6 | 0 | 0 |
 | [池化与插值](#池化与插值) · [专题](pool_resize.md) | 5 | 5 | 5 | 0 | 0 |
 | [打包与解包](#打包与解包) · [专题](pack.md) | 8 | 7 | 5 | 0 | 7 |
 | [图像展开与还原](#图像展开与还原) · [专题](image_transform.md) | 6 | 6 | 4 | 0 | 4 |
-| [矩阵乘与量化](#矩阵乘与量化) · [专题](matrix.md) | 7 | 7 | 2 | 2 | 6 |
-| [直接卷积与深度卷积](#直接卷积与深度卷积) · [专题](convolution.md) | 6 | 5 | 3 | 1 | 2 |
-| 合计 | 77 | 75 | 52 | 3 | 24 |
+| [矩阵乘与量化](#矩阵乘与量化) · [专题](matrix.md) | 8 | 8 | 2 | 3 | 7 |
+| [直接卷积与深度卷积](#直接卷积与深度卷积) · [专题](convolution.md) | 5 | 5 | 3 | 1 | 2 |
+| 合计 | 71 | 70 | 46 | 4 | 25 |
 
-后端列按公共工厂候选计数。同一接口可有多个后端。各专题表格的直调列仅表示头文件声明，实际可用性以具体条件为准。`stable` 仅覆盖列出的已核对组合及使用限制，`experimental` 和 `unverified` 不能直接承诺可用。本版未将任何入口标记为 `deprecated`。
+后端列按工厂候选或无工厂接口的直调后端计数。同一接口可有多个后端。可用类型和操作以具体实例为准。
 
 ### 逐元素与量化
 
 | 内核 | 工厂 | 直调声明 | 工厂候选顺序 | 涉及状态 |
 | --- | --- | --- | --- | --- |
-| [`spe_binary`](pointwise.md#spe_binary) | `get_spe_binary_function` | scalar、rvv | rvv → scalar | `stable` |
-| [`spe_binary_2d`](pointwise.md#spe_binary_2d) | `get_spe_binary_2d_function` | scalar、rvv | rvv → scalar | `stable` |
-| [`spe_binary_quantize`](pointwise.md#spe_binary_quantize) | `get_spe_binary_quantize_function` | scalar、rvv | rvv → scalar | `stable` |
-| [`spe_cast`](pointwise.md#spe_cast) | `get_spe_cast_function` | scalar、rvv | rvv → scalar | `stable` |
-| [`spe_dequantize`](pointwise.md#spe_dequantize) | `get_spe_dequantize_function` | scalar、rvv | rvv → scalar | `stable` |
-| [`spe_quantize`](pointwise.md#spe_quantize) | `get_spe_quantize_function` | scalar、rvv | rvv → scalar | `stable` |
-| [`spe_quantize_with_scale_type`](pointwise.md#spe_quantize_with_scale_type) | `get_spe_quantize_with_scale_type_function` | scalar、rvv | rvv → scalar | `stable` |
-| [`spe_unary`](pointwise.md#spe_unary) | `get_spe_unary_function` | scalar、rvv | rvv → scalar | `stable` |
-| [`spe_unary_2d_quantize`](pointwise.md#spe_unary_2d_quantize) | `get_spe_unary_2d_quantize_function` | scalar、rvv | rvv → scalar | `stable` |
-| [`spe_unary_quantize`](pointwise.md#spe_unary_quantize) | `get_spe_unary_quantize_function` | scalar、rvv | rvv → scalar | `stable`、`unverified` |
+| [`spe_unary_2d`](pointwise.md#spe_unary_2d) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_binary_2d`](pointwise.md#spe_binary_2d) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_unary_2d_quantize`](pointwise.md#spe_unary_2d_quantize) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_binary_2d_quantize`](pointwise.md#spe_binary_2d_quantize) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_cast_2d`](pointwise.md#spe_cast_2d) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_clip_2d`](pointwise.md#spe_clip_2d) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_quantize_2d`](pointwise.md#spe_quantize_2d) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_dequantize_2d`](pointwise.md#spe_dequantize_2d) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_requantize_2d`](pointwise.md#spe_requantize_2d) | — | scalar、rvv | 直调 | 显式实例 |
 
 ### 访存与重排
 
@@ -53,8 +52,6 @@
 | [`spe_fill_n`](memory.md#spe_fill_n) | `get_spe_fill_n_function` | scalar、rvv | rvv → scalar | `stable` |
 | [`spe_memcpy`](memory.md#spe_memcpy) | `get_spe_memcpy_function` | scalar、rvv | rvv → scalar | `stable` |
 | [`spe_memcpy2d`](memory.md#spe_memcpy2d) | `get_spe_memcpy2d_function` | scalar、rvv | rvv → scalar | `stable` |
-| [`spe_memcpy2d_quantize`](memory.md#spe_memcpy2d_quantize) | `get_spe_memcpy2d_quantize_function` | scalar、rvv | rvv → scalar | `stable` |
-| [`spe_memcpy_quantize`](memory.md#spe_memcpy_quantize) | `get_spe_memcpy_quantize_function` | scalar、rvv | rvv → scalar | `stable` |
 | [`spe_pad`](memory.md#spe_pad) | `get_spe_pad_function` | scalar、rvv | scalar | `stable`、`unverified` |
 | [`spe_permute`](memory.md#spe_permute) | `get_spe_permute_function` | scalar、rvv、ime2 | ime2 → rvv → scalar | `stable` |
 | [`spe_permute_3d`](memory.md#spe_permute_3d) | `get_spe_permute_3d_function` | scalar、ime2 | ime2 → scalar | `stable` |
@@ -83,16 +80,13 @@
 
 | 内核 | 工厂 | 直调声明 | 工厂候选顺序 | 涉及状态 |
 | --- | --- | --- | --- | --- |
-| [`spe_layernorm`](normalization.md#spe_layernorm) | `get_spe_layernorm_function` | scalar、rvv | rvv → scalar | `stable` |
-| [`spe_layernorm_cn`](normalization.md#spe_layernorm_cn) | `get_spe_layernorm_cn_function` | scalar、rvv | rvv → scalar | `stable` |
-| [`spe_layernorm_nc`](normalization.md#spe_layernorm_nc) | `get_spe_layernorm_nc_function` | scalar、rvv | rvv → scalar | `stable` |
+| [`spe_softmax_nc`](normalization.md#spe_softmax_nc) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_softmax_cn`](normalization.md#spe_softmax_cn) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_layernorm_nc`](normalization.md#spe_layernorm_nc) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_rms_norm_nc`](normalization.md#spe_rms_norm_nc) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_simplified_layer_norm_nc`](normalization.md#spe_simplified_layer_norm_nc) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_skip_simplified_layer_norm_nc`](normalization.md#spe_skip_simplified_layer_norm_nc) | — | scalar、rvv | 直调 | 显式实例 |
 | [`spe_rotary_embedding_hd`](normalization.md#spe_rotary_embedding_hd) | `get_spe_rotary_embedding_hd_function` | scalar | scalar | `stable` |
-| [`spe_skip_layernorm`](normalization.md#spe_skip_layernorm) | `get_spe_skip_layernorm_function` | scalar、rvv | rvv → scalar | `stable` |
-| [`spe_skip_layernorm_nc`](normalization.md#spe_skip_layernorm_nc) | `get_spe_skip_layernorm_nc_function` | scalar、rvv | rvv → scalar | `stable` |
-| [`spe_softmax_cn`](normalization.md#spe_softmax_cn) | `get_spe_softmax_cn_function` | scalar、rvv | rvv → scalar | `stable` |
-| [`spe_softmax_cn_quantize_single`](normalization.md#spe_softmax_cn_quantize_single) | `get_spe_softmax_cn_quantize_single_function` | scalar、rvv | rvv → scalar | `stable` |
-| [`spe_softmax_nc`](normalization.md#spe_softmax_nc) | `get_spe_softmax_nc_function` | scalar、rvv | rvv → scalar | `stable` |
-| [`spe_softmax_nc_quantize_single`](normalization.md#spe_softmax_nc_quantize_single) | `get_spe_softmax_nc_quantize_single_function` | scalar、rvv | rvv → scalar | `stable` |
 
 ### 池化与插值
 
@@ -155,16 +149,16 @@
 
 | 计算需求 | 入口 | 选择条件与容易忽略的限制 |
 | --- | --- | --- |
-| 逐元素加、乘、单值广播 | [`spe_binary`](pointwise.md#spe_binary) | 两输入同型。广播标志为 `true` 时，一侧长度为 1。逐列 PReLU 另查 [`spe_binary_2d`](pointwise.md#spe_binary_2d) |
-| ReLU、GELU、Swish | [`spe_unary`](pointwise.md#spe_unary) | 选择对应的 `spe_unary_op` 和配置。INT8 查 [`spe_unary_quantize`](pointwise.md#spe_unary_quantize)，注意 K3 上部分 Clang 构建的 RVV ReLU 错误 |
-| 浮点与整数量化域互转 | [`spe_quantize`](pointwise.md#spe_quantize)、[`spe_dequantize`](pointwise.md#spe_dequantize) | 核对每行的比例和零点。仅转换元素类型用 [`spe_cast`](pointwise.md#spe_cast) |
+| 逐元素加、乘、广播 | [spe_binary_2d](pointwise.md#spe_binary_2d) | 分别传入两个输入的行列数 |
+| ReLU、GELU、Swish | [spe_unary_2d](pointwise.md#spe_unary_2d) | INT8 查 [spe_unary_2d_quantize](pointwise.md#spe_unary_2d_quantize) |
+| 量化、反量化、再量化 | [spe_quantize_2d](pointwise.md#spe_quantize_2d)、[spe_dequantize_2d](pointwise.md#spe_dequantize_2d)、[spe_requantize_2d](pointwise.md#spe_requantize_2d) | 每次调用使用一组编码 |
 | 二维转置、三维换轴 | [`spe_permute`](memory.md#spe_permute)、[`spe_permute_3d`](memory.md#spe_permute_3d) | 三维的 `permute_order[d]` 指定输出轴 d 来自哪个输入轴 |
 | 按列拼接、按轴拆分 | [`spe_concat`](memory.md#spe_concat)、[`spe_split`](memory.md#spe_split) | 拼接矩阵行数相同。拆分的各段长度之和等于被拆轴长度 |
 | 求和、极值、ArgMax | [`spe_reduce`](reduce.md#spe_reduce) | 一维输入。ArgMax 输出 int64 索引。二维行、列求和分别查 [NC](reduce.md#spe_reduce_sum_nc)、[CN](reduce.md#spe_reduce_sum_cn) |
 | L2 范数、均值 | [`spe_reduce_L2_nc`](reduce.md#spe_reduce_l2_nc)、[`spe_reduce_avg_nc`](reduce.md#spe_reduce_avg_nc) | `[N,C]` 逐行归约到 `[N]`。L2 NC 工厂只选 scalar。[逐通道量化平均](reduce.md#spe_reduce_avg_nc_quantize_channel)实测不写输出 |
-| RMSNorm、LayerNorm | [`spe_layernorm`](normalization.md#spe_layernorm)、[`spe_layernorm_nc`](normalization.md#spe_layernorm_nc) | 单向量或紧密 `[N,C]`。RMSNorm 传 `simplified=true`，忽略 beta。普通 LayerNorm 传 `false` |
-| 残差加法后归一化 | [`spe_skip_layernorm_nc`](normalization.md#spe_skip_layernorm_nc) | bias 参与归一化前的求和。需保留相加结果时单独分配 `skip_out` |
-| Softmax | [`spe_softmax_nc`](normalization.md#spe_softmax_nc)、[`spe_softmax_cn`](normalization.md#spe_softmax_cn) | 沿 C 归一化。主库浮点 NC 按行，可备 `C+8` 个 float，CN 按列，需 `(C+1)×N` 个。参见[两种归约方向](normalization.md#两种归约方向)与[主库、EP 对照](#看归约轴) |
+| RMSNorm、LayerNorm | [spe_rms_norm_nc](normalization.md#spe_rms_norm_nc)、[spe_layernorm_nc](normalization.md#spe_layernorm_nc) | 按行和通道分别传字节步长 |
+| 残差加法后简化归一化 | [spe_skip_simplified_layer_norm_nc](normalization.md#spe_skip_simplified_layer_norm_nc) | 残差和统计量可独立省略 |
+| Softmax | [NC](normalization.md#spe_softmax_nc)、[CN](normalization.md#spe_softmax_cn) | 均沿 N 归约。NC 逐列，CN 逐行 |
 | RoPE 旋转位置编码 | [`spe_rotary_embedding_hd`](normalization.md#spe_rotary_embedding_hd) | `[batch,sequence,head,dim]`。相邻配对用 `interleaved=true`，前后半段配对用 `false`。增量解码需移动缓存偏移 |
 | 平均池化、最大池化 | [`spe_avgpool_nc`](pool_resize.md#spe_avgpool_nc)、[`spe_maxpool_nc`](pool_resize.md#spe_maxpool_nc) | 准备窗口指针、掩码和整组通道的填充值。最大池化遇到全负输入时，填零会改变结果 |
 | 线性、双线性、最近邻缩放 | [`spe_resize_linear_nc`](pool_resize.md#spe_resize_linear_nc)、[`spe_resize_nearest_nc`](pool_resize.md#spe_resize_nearest_nc) | 线性插值的 rank 1 对应宽，rank 2 对应高宽。核对坐标模式和切片起点 |
@@ -176,7 +170,7 @@
 | FP16 直接卷积 | [`spe_direct_conv2d_v2`](convolution.md#spe_direct_conv2d_v2) | 3×3 核，步幅 1 或 2。输出高 7、步幅 2 需要至少 15 行输入，另须补足宽度和通道块 |
 | 逐通道量化直卷积、深度卷积 | [`spe_direct_conv2d_quantize_v2`](convolution.md#spe_direct_conv2d_quantize_v2)、[`spe_dwconv_nc_quantize_channel`](convolution.md#spe_dwconv_nc_quantize_channel) | 量化直卷积只接受固定几何。深度卷积按窗口组装指针数组，核对 RVV 25、49 路的裁剪限制 |
 
-例如，输入是连续的 `float[2][8]`，希望逐行做 RMSNorm。选择 `get_spe_layernorm_nc_function(march, typeid(float), true)`，准备 8 个 gamma 和 16 个输出元素，调用时传 `n=2, c=8`。若每行后还有 4 个填充元素，改用单向量入口逐行处理，输入字节偏移每次增加 `12 × sizeof(float)`。两种路径都要检查返回函数和实际输出。
+例如，逐行处理 `float[2][8]` 时传 `n=2, c=8`。若每行另有 4 个填充元素，将行距设为 `12*sizeof(float)`，通道步长仍为 `sizeof(float)`。
 
 ## 完整示例
 
@@ -184,29 +178,29 @@
 
 | 程序 | 布局与接口 | 可核对的结果 |
 | --- | --- | --- |
-| [Binary](pointwise.md#spe_binary) | 单值广播 | 浮点向量乘以 2，半精度输出 `[2,4,6,8]` |
+| [Binary](pointwise.md#spe_binary_2d) | 单值广播 | 浮点向量乘以 2，半精度输出 `[2,4,6,8]` |
 | [Pack V1](pack.md#spe_pack) | [行序分块与还原](pack.md#pack-和-unpack) | 2×9 输入打成两个 8×8 块，核对填充值与两端的保护值 |
 | [Pack V2](pack.md#spe_pack_v2) | [列序视图](#v2-视图和适配器) | 9×2 输入按块内列序写入，第二块距第一块 64 字节 |
 | [量化 MMT4D V2](matrix.md#spe_mmt4d_quantize_v2) | [点积与列补偿](matrix.md#mmt4d-的点积与补偿) | 两次点积得 32、5，加列补偿 7、−3 后输出 `[39,2]` |
-| [Softmax](normalization.md#softmax-调用示例) | [两种归约方向](normalization.md#两种归约方向) | 2×3 的行、列概率，检查输出行尾与工作区两端 |
-| [PReLU](pointwise.md#prelu-调用示例) | [逐列斜率与量化](pointwise.md#逐列斜率与量化) | 相同实数输入的两种表示，检查负半轴、饱和和每行留白 |
-| [LayerNorm NC](normalization.md#layernorm-双模式示例) | [紧排归一化](normalization.md#紧排归一化) | 将 24 字节行距改为 16 字节，逐行核对两种模式及统计量 |
+| [Softmax](normalization.md#softmax-调用示例) | [两种归约方向](normalization.md#两种归约方向) | 检查行、列概率和与行尾留白 |
+| [PReLU](pointwise.md#prelu-调用示例) | [逐列斜率与量化](pointwise.md#逐列斜率与量化) | 不同列的负半轴斜率独立，行尾留白不变 |
+| [LayerNorm NC](normalization.md#spe_layernorm_nc) | 独立行距 | 输入每行保留一项填充，输出紧排 |
 | [带偏移的转置](memory.md#二维转置示例) | [二维转置](memory.md#spe_permute) | 跳过 4 字节头，将 2×3 的 int32 矩阵转置成 `[1,4,2,5,3,6]` |
 | [L2 与裁剪](reduce.md#逐行-l2-范数示例) | [行 L2 范数](reduce.md#spe_reduce_l2_nc) | 输入行距 12 字节，范数 5 和 13 裁剪为 5 和 10，输出两端的保护值不变 |
-| [RMSNorm](normalization.md#单向量-rmsnorm-示例) | [LayerNorm 简化模式](normalization.md#spe_layernorm) | 用 double 计算 `1 / sqrt(30/4 + epsilon)`，检查归一化乘数和四个输出，绝对误差小于 1e−6 |
+| [RMSNorm](normalization.md#spe_rms_norm_nc) | 独立接口 | 核对四个归一化输出 |
 | [窗口掩码与裁剪](pool_resize.md#平均池化示例) | [平均池化](pool_resize.md#spe_avgpool_nc) | 3×3 窗口排除一个位置，两个通道的均值为 9 和 18，裁剪后为 9 和 10 |
 | [Im2Col](image_transform.md#im2col-切片示例) | [二维窗口展开](image_transform.md#spe_im2col) | 校验三个跨行窗口的 12 个元素及点积 `[18,18,37]` |
 | [FP16 Conv2D](convolution.md#fp16-直接卷积示例) | [半精度直接卷积](convolution.md#spe_direct_conv2d_v2) | 检查步幅 2、三个分块维度的尾部、偏置与裁剪，共 3,927 个输出 |
 
 ## 调用约定
 
-[最小调用](#最小调用) · [编译运行](#运行示例) · [工厂查找](#工厂查找示例) · [头文件](#入口与头文件) · [同名接口](#五个同名接口) · [架构与选择](#架构与选择) · [内存与数值](#内存与数值) · [工作区](#工作区容量) · [V2 视图](#v2-视图和适配器) · [后处理](#后处理) · [状态判定](#状态判定)
+[最小调用](#最小调用) · [编译运行](#运行示例) · [工厂查找](#工厂查找示例) · [头文件](#入口与头文件) · [二维接口迁移](#二维接口迁移) · [架构与选择](#架构与选择) · [内存与数值](#内存与数值) · [工作区](#工作区容量) · [V2 视图](#v2-视图和适配器) · [后处理](#后处理) · [状态判定](#状态判定)
 
 适用于 `spine-kernel 0.5.0` 的公开 C++17 接口。专题中相同的约定在此统一说明。优先选择工厂，并检查返回的 `std::function`。需要锁定后端时，先核实该特化的公开直调声明、库符号和 CPU 能力。
 
 ### 最小调用
 
-以下示例对四个浮点数做逐元素加法。三个偏移均为零，三个步长均为四字节，输入长度和输出长度都为四。
+以下示例对四个浮点数做逐元素加法。三个偏移均为零，每行 16 字节，两个输入形状都是 `[1,4]`。
 
 ```cpp
 #include <spe_kernel_cxx_helper.h>
@@ -214,10 +208,8 @@
 int main() {
     using namespace mlir::speir::spekernel;
     float a[] = {1, 2, 3, 4}, b[] = {4, 3, 2, 1}, y[4]{};
-    auto add = get_spe_binary_function(0, typeid(float), typeid(float),
-                                       typeid(float), spe_binary_op::ADD, false);
-    if (!add) return 1;
-    add(a, 0, sizeof(float), b, 0, sizeof(float), y, 0, sizeof(float), 4, 4, 4);
+    scalar::spe_binary_2d<float, float, float, spe_binary_op::ADD>(
+        a, 0, sizeof(a), b, 0, sizeof(b), y, 0, sizeof(y), 1, 4, 1, 4);
     for (float v : y) if (v != 5) return 2;
     return 0;
 }
@@ -263,7 +255,7 @@ int main() {
     using namespace mlir::speir;
     using namespace mlir::speir::spekernel;
     const uint64_t march = 0;
-    auto chosen = get_spe_layernorm_function(march, typeid(float), false);
+    auto chosen = get_spe_memcpy_function(march);
     return chosen ? 0 : 1;
 }
 ```
@@ -282,36 +274,10 @@ int main() {
 
 签名中无后端前缀的直调声明在条目标出的命名空间中查找。工厂返回函数的实际参数以该条的可调用类型为准。直调模板的声明允许编译许多写法，缺少对应实例时会在链接阶段出现未定义引用。只有在工厂定义存在、链接成功且查找未命中时，才有机会检查空函数。调用空的 `std::function` 会抛出 `std::bad_function_call`。
 
-### 五个同名接口
+### 二维接口迁移
 
-先看头文件和完整命名空间。主库安装头 `spe_kernel_cxx_helper.h` 的公共工厂在 `mlir::speir::spekernel`，按参数返回可调用对象。EP 的 `spe_kernel_ext.h` 声明 `mlir::speir::spekernel_ext` 下的扩展模板，实际实例由扩展选择器和构建决定。两边都可能写出 `scalar::` 或 `rvv::`。看到命名空间别名时，先追溯别名定义。
+逐元素、量化和归一化改用 `spe_kernel_cxx.h` 中的后端模板。旧的一维工厂及函数类型已删除，调用方需更新参数并重新编译。Softmax 的两个数值参数依次为独立分布数 c、归约长度 n，步长传二维字节数组。旧的逐行 Softmax 应使用 CN，逐列使用 NC。归一化的普通、RMS、简化和带残差的简化模式使用各自的入口。
 
-以下对照主库 `4f59011` 与 [spacemit-ep 的 47bdc658](https://gitlab.dc.com:8443/ai/inference/spacemit-ep/-/blob/47bdc658c304d61e1c78ffb7b7cc5b0ce61f6368/src/spine_kernel_ext/inc/spe_kernel_ext.h)。该 EP 快照引用同一主库版本。下表列出五组同名接口的关键差异。主库的取址、编译器与数值记录只适用于主库。
-
-| 短名 | 主库 spekernel | EP 扩展 spekernel_ext |
-| --- | --- | --- |
-| `spe_softmax_nc` | 对 [N,C] 逐行归一化。传 n、c 和标量字节行距。 | 对 [n,c] 逐列归一化。传 c、n 和二维字节步长。 |
-| `spe_softmax_cn` | 对 [C,N] 逐列归一化。传 n、c 和标量字节行距。 | 对 [c,n] 逐行归一化。传 c、n 和二维字节步长。 |
-| `spe_binary_2d` | 仅同型 FP32 或 FP16 逐列 PReLU，多行共享一组斜率。 | 按操作匹配。ADD 支持双轴广播，GeGLU 和 SwiGLU 要求同形且同为 FP32 或 FP16。 |
-| `spe_layernorm_nc` | 紧密连续的 [N,C]，可选普通或简化模式。 | 独立行步长和通道步长，末尾保留工作区参数。RMSNorm 另有入口。 |
-| `spe_unary_2d_quantize` | 仅 int8 到 int8 的逐列 PReLU，斜率从配置中按字节偏移读取。 | 覆盖 Relu、Tanh、Sigmoid 等量化一元操作，按类型和后端选实例。 |
-
-#### 看归约轴
-
-同一张两行三列的 FP32 矩阵，输入行距 16 字节、输出行距 20 字节。主库将 C 作为归约轴，扩展将 N 作为归约轴。字节偏移另传。下表的容量以 float 个数计，主库 NC 留出适配半精度分组路径的额外空间。
-
-| 目标 | 主库入口及 n、c | 主库工作区 | 扩展入口及 c、n | 扩展工作区 |
-| --- | --- | ---: | --- | ---: |
-| 两行各自的概率和为 1 | [NC](normalization.md#spe_softmax_nc)，2、3 | 3 + 8 = 11 | CN，2、3 | 3 + 8 = 11 |
-| 三列各自的概率和为 1 | [CN](normalization.md#spe_softmax_cn)，3、2 | (2 + 1) × 3 = 9 | NC，3、2 | 3 × (2 + 1) = 9 |
-
-主库传行距 16 和 20，扩展传 `{16,4}` 和 `{20,4}`。结果形状相同，归约方向错了也可能不越界。用[主库完整程序](normalization.md#softmax-调用示例)逐元素核对，扩展调用见 [EP Softmax 示例](https://gitlab.dc.com:8443/ai/inference/spacemit-ep/-/blob/47bdc658c304d61e1c78ffb7b7cc5b0ce61f6368/doc/okf-helper/references/nn.md#L1356)。
-
-#### 看数据与操作
-
-- 每列有一条负半轴斜率。浮点用[主库 Binary 2D](pointwise.md#spe_binary_2d)，量化用[主库 Unary 2D Quantize](pointwise.md#spe_unary_2d_quantize)。不要按浮点和量化的命名对称性推断入口。见[两个 PReLU 调用](pointwise.md#prelu-调用示例)。
-- 两个同形矩阵需要 SwiGLU。主库虽然有枚举值，查找工厂没有登记该操作。若工程依赖 EP，可查[扩展的二维操作及广播限制](https://gitlab.dc.com:8443/ai/inference/spacemit-ep/-/blob/47bdc658c304d61e1c78ffb7b7cc5b0ce61f6368/doc/okf-helper/references/pointwise_2d.md#L113)。不能用通用 ADD 的广播规则推断门控操作。
-- 有行尾填充的 LayerNorm 输入。调用[主库 NC](normalization.md#spe_layernorm_nc)前按行拷到紧密缓冲区，见[完整调用](normalization.md#layernorm-双模式示例)。使用 EP 时另查[扩展独立步长与别名约束](https://gitlab.dc.com:8443/ai/inference/spacemit-ep/-/blob/47bdc658c304d61e1c78ffb7b7cc5b0ce61f6368/doc/okf-helper/references/nn.md#L1040)。
 
 ### 架构与选择
 
@@ -353,18 +319,17 @@ int main() {
 
 | 入口 | 条件 | 计算 | 字节数 |
 | --- | --- | --- | ---: |
-| `spe_softmax_nc` | N=2、C=3，浮点 | `(3+8)×4`，预留 8 个行最大值槽 | 44 |
-| `spe_softmax_cn` | N=3、C=2，同一张 2×3 矩阵 | `3×(2+1)×4` | 36 |
-| `spe_softmax_cn_quantize_single` | N=2、C=3 | `2×(3+1)×4` | 32 |
+| `spe_softmax_nc` | 2 行 3 列，逐列 | `3×(2+1)×4` | 36 |
+| `spe_softmax_cn` | 2 行 3 列，逐行 | `(3+8)×4` | 44 |
 | `spe_avgpool_nc` | 13 通道，FP16 | `13×2` | 26 |
 | `spe_dwconv_nc` | 13 通道，起点为 3 | `(3+13)×4` | 64 |
 | `spe_dwconv2d_nc` | 输出宽 7、输入通道 13 | `7×13×4` | 364 |
-| `spe_skip_layernorm_nc` | N=2，两项统计都保留 | 每项 `2×4`，两块独立分配 | 16 |
+| `spe_skip_simplified_layer_norm_nc` | N=2，两项统计都保留 | 每项 `2×4`，两块独立分配 | 16 |
 
 #### 复核容量
 
 1. 按[入口声明](../../inc/spe_kernel_func_types.h)和 [V2 约束](../../inc/spe_kernel_func_types_v2.h)确认单位。追到选定分支最后一次读取和写入，包括尾块、非零起点和逐线程偏移。先算每个缓冲区的字节数，再合计同时存活的区域。可选统计按实际保留的项数计算。
-2. 用小形状对照[可运行示例](#完整示例)，再测临界值。例如浮点 Softmax NC 在 N 为 7、8、9 时分别核对尾行、整组及其组合。先给足推荐容量，前后放哨兵，和独立参考逐项比较。保护区保持原样仅说明未观察到改写，越界读需另查取址或用相应内存检查工具。
+2. 用小形状对照[可运行示例](#完整示例)，再测临界值。例如浮点 Softmax CN 在 C 为 7、8、9 时分别核对尾行、整组及其组合。先给足推荐容量，前后放哨兵，和独立参考逐项比较。保护区保持原样仅说明未观察到改写，越界读需另查取址或用相应内存检查工具。
 3. 记录版本、编译器、实际后端、类型、维度、步长、各区字节数以及结果。换分支或后端时重新核对。未给出最小值的路径保留推荐量和证据缺口。
 
 ### V2 视图和适配器
@@ -408,11 +373,10 @@ int main() {
 
 ## 已知限制
 
-以下编号链接到算子专题中的复现条件、影响范围和规避方法。OKF-001 至 OKF-014 涉及 69 个 `unverified` 和 4 个 `experimental` 登记键。OKF-015 和 OKF-016 是两处独立的链接失败。
+以下为保留接口的历史问题和复测入口。原量化 ReLU 的 [OKF-001](pointwise.md#okf-001) 仅适用于旧接口。
 
 | 专题 | 已知问题与复测 |
 | --- | --- |
-| 逐元素 | [OKF-001 RVV int8 ReLU 全部输出 127](pointwise.md#okf-001) |
 | 访存 | [OKF-016 RVV Pad 直调缺少实例](memory.md#okf-016) |
 | 规约 | [OKF-002 L2 NC 工厂只选 scalar](reduce.md#okf-002) · [OKF-003 int64 裁剪](reduce.md#okf-003) · [OKF-004 逐通道量化平均不写回](reduce.md#okf-004) |
 | 打包 | [OKF-005 Slide 和 Unpack 排列限制](pack.md#okf-005) · [OKF-006 IME2 Unpack 跨块行误读](pack.md#okf-006) |
@@ -424,6 +388,8 @@ int main() {
 另有一处选路例外。[Col2Im](image_transform.md#spe_col2im_nwc) 的特定量化键即使传 `march=0` 也可能命中 RVV。
 
 ## 构建与验证
+
+以下记录保留历史基线的接口数量和结果，不覆盖本次二维接口迁移。
 
 2026-12-17 在主库 0.5.0 上对比了 !117 合入前后的两版源码，八套构建中七套成功。**13 个完整示例运行 221 次全部通过，数值专项有 110 次失败，项目回归有 363 次失败。** 三项分别统计，结论限于所测平台和样本。
 

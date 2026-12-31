@@ -10,6 +10,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <stdexcept>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -170,60 +172,123 @@ struct spe_kernel_block_m16n16k16 {
     static constexpr size_t kb = 16;
 };
 
-#define OP_DECL_BINARY                                                                                       \
-    template <typename lhs_type, typename rhs_type, typename out_type, spe_binary_op op, bool vector_scalar> \
-    void spe_binary(MEMREF_ARGDEF_STRIDEN(lhs_type, lhs, 1), MEMREF_ARGDEF_STRIDEN(rhs_type, rhs, 1),        \
-                    MEMREF_ARGDEF_STRIDEN(out_type, out, 1), int64_t lhs_size, int64_t rhs_size, int64_t out_size);
+// Softmax reduces N for each of C independent distributions.
+// NC reduces rows of [N,C] and reserves C floats before its staged [N,C] tile.
+// CN reduces columns of [C,N] and reuses one N-element row. RVV FP16 Softmax
+// keeps one batch of row maxima after this row.
+inline constexpr int64_t kSoftmaxCnRowBatch = 8;
 
-#define OP_DECL_BINARY_2D                                                                                        \
-    template <typename lhs_type, typename rhs_type, typename out_type, spe_binary_op op>                         \
-    void spe_binary_2d(MEMREF_ARGDEF_STRIDEN_CXX(lhs_type, lhs, 2), MEMREF_ARGDEF_STRIDEN_CXX(rhs_type, rhs, 1), \
-                       MEMREF_ARGDEF_STRIDEN_CXX(out_type, out, 2), int64_t n, int64_t c);
+inline int64_t SoftmaxWorkspaceElements(bool nc, int64_t c, int64_t n) {
+    if (c <= 0 || n <= 0) {
+        return 0;
+    }
+    constexpr int64_t limit = std::numeric_limits<int64_t>::max();
+    const int64_t     extra = nc ? 1 : kSoftmaxCnRowBatch;
+    if (n > limit - extra || (nc && c > limit / (n + extra))) {
+        throw std::overflow_error("Softmax workspace element count overflows int64_t");
+    }
+    return nc ? c * (n + extra) : n + extra;
+}
 
-#define OP_DECL_BINARY_QUANTIZE                                                                                \
-    template <typename lhs_type, typename rhs_type, typename out_type, spe_binary_op op, bool vector_scalar>   \
-    void spe_binary_quantize(MEMREF_ARGDEF_STRIDEN(lhs_type, lhs, 1), MEMREF_ARGDEF_STRIDEN(rhs_type, rhs, 1), \
-                             MEMREF_ARGDEF_STRIDEN(out_type, out, 1), int64_t lhs_size, int64_t rhs_size,      \
-                             int64_t out_size, QUANTIZE_ARGDEF(lhs_type, lhs), QUANTIZE_ARGDEF(rhs_type, rhs), \
-                             QUANTIZE_ARGDEF(out_type, out));
+// Offsets and both strides are bytes. Input and output have independent
+// row pitches and contiguous inner axes. NC reduces rows, CN reduces columns.
+// Non-null workspace holds SoftmaxWorkspaceElements(nc, c, n) float-aligned
+// floats, disjoint from input/output. Empty geometry touches no buffer.
+#define OP_DECL_SOFTMAX_NC                                                                                          \
+    template <typename T>                                                                                           \
+    void spe_softmax_nc(MEMREF_ARGDEF_STRIDEN_CXX(T, input, 2), MEMREF_ARGDEF_STRIDEN_CXX(T, output, 2), int64_t c, \
+                        int64_t n, void * workspace);
 
-#define OP_DECL_UNARY                                                                                            \
-    template <typename in_type, typename out_type, spe_unary_op op>                                              \
-    void spe_unary(MEMREF_ARGDEF_STRIDEN(in_type, in, 1), MEMREF_ARGDEF_STRIDEN(out_type, out, 1), int64_t size, \
-                   void * config);
+#define OP_DECL_SOFTMAX_CN                                                                                          \
+    template <typename T>                                                                                           \
+    void spe_softmax_cn(MEMREF_ARGDEF_STRIDEN_CXX(T, input, 2), MEMREF_ARGDEF_STRIDEN_CXX(T, output, 2), int64_t c, \
+                        int64_t n, void * workspace);
 
-#define OP_DECL_UNARY_QUANTIZE                                                                              \
-    template <typename in_type, typename out_type, spe_unary_op op>                                         \
-    void spe_unary_quantize(MEMREF_ARGDEF_STRIDEN(in_type, in, 1), MEMREF_ARGDEF_STRIDEN(out_type, out, 1), \
-                            int64_t size, void * config, QUANTIZE_ARGDEF(in_type, in),                      \
-                            QUANTIZE_ARGDEF(out_type, out));
+// Pointwise offsets and row pitches are in bytes. Columns are contiguous.
+// Binary shapes (x0,x1) and (x2,x3) broadcast independently on each axis.
+#define OP_DECL_UNARY_2D                                                                               \
+    template <typename in_type, typename out_type, spe_unary_op op>                                    \
+    void spe_unary_2d(void * in, int64_t in_offset, int64_t in_stride, void * out, int64_t out_offset, \
+                      int64_t out_stride, int64_t x0, int64_t x1, void * config);
 
-#define OP_DECL_UNARY_2D_QUANTIZE                                                                                      \
-    template <typename in_type, typename out_type, spe_unary_op op>                                                    \
-    void spe_unary_2d_quantize(MEMREF_ARGDEF_STRIDEN_CXX(in_type, in, 2), MEMREF_ARGDEF_STRIDEN_CXX(out_type, out, 2), \
-                               int64_t n, int64_t c, void * config, QUANTIZE_ARGDEF(in_type, in),                      \
-                               QUANTIZE_ARGDEF(out_type, out));
+#define OP_DECL_UNARY_2D_QUANTIZE                                                                               \
+    template <typename in_type, typename out_type, spe_unary_op op>                                             \
+    void spe_unary_2d_quantize(void * in, int64_t in_offset, int64_t in_stride, void * out, int64_t out_offset, \
+                               int64_t out_stride, int64_t x0, int64_t x1, void * config, float in_scale,       \
+                               int32_t in_zero_point, float out_scale, int32_t out_zero_point);
 
-#define OP_DECL_QUANTIZE                                                                                        \
-    template <typename in_type, typename out_type>                                                              \
-    void spe_quantize(MEMREF_ARGDEF_STRIDEN_CXX(in_type, in, 2), MEMREF_ARGDEF_STRIDEN_CXX(out_type, scale, 1), \
-                      MEMREF_ARGDEF_STRIDEN_CXX(in_type, zp, 1), MEMREF_ARGDEF_STRIDEN_CXX(out_type, out, 2),   \
-                      int64_t n, int64_t c);                                                                    \
-    template <typename in_type, typename scale_type, typename out_type>                                         \
-    void spe_quantize_with_scale_type(MEMREF_ARGDEF_STRIDEN_CXX(in_type, in, 2),                                \
-                                      MEMREF_ARGDEF_STRIDEN_CXX(scale_type, scale, 1),                          \
-                                      MEMREF_ARGDEF_STRIDEN_CXX(out_type, zp, 1),                               \
-                                      MEMREF_ARGDEF_STRIDEN_CXX(out_type, out, 2), int64_t n, int64_t c);
+#define OP_DECL_BINARY_2D                                                                                              \
+    template <typename lhs_type, typename rhs_type, typename out_type, spe_binary_op op>                               \
+    void spe_binary_2d(void * lhs, int64_t lhs_offset, int64_t lhs_stride, void * rhs, int64_t rhs_offset,             \
+                       int64_t rhs_stride, void * out, int64_t out_offset, int64_t out_stride, int64_t x0, int64_t x1, \
+                       int64_t x2, int64_t x3);
 
-#define OP_DECL_DEQUANTIZE                                                                                        \
-    template <typename in_type, typename out_type>                                                                \
-    void spe_dequantize(MEMREF_ARGDEF_STRIDEN_CXX(in_type, in, 2), MEMREF_ARGDEF_STRIDEN_CXX(out_type, scale, 1), \
-                        MEMREF_ARGDEF_STRIDEN_CXX(in_type, zp, 1), MEMREF_ARGDEF_STRIDEN_CXX(out_type, out, 2),   \
-                        int64_t n, int64_t c);
+#define OP_DECL_BINARY_2D_QUANTIZE                                                                                  \
+    template <typename lhs_type, typename rhs_type, typename out_type, spe_binary_op op>                            \
+    void spe_binary_2d_quantize(void * lhs, int64_t lhs_offset, int64_t lhs_stride, void * rhs, int64_t rhs_offset, \
+                                int64_t rhs_stride, void * out, int64_t out_offset, int64_t out_stride, int64_t x0, \
+                                int64_t x1, int64_t x2, int64_t x3, float lhs_scale, int32_t lhs_zero_point,        \
+                                float rhs_scale, int32_t rhs_zero_point, float out_scale, int32_t out_zero_point);
 
-#define OP_DECL_CAST                               \
-    template <typename in_type, typename out_type> \
-    void spe_cast(MEMREF_ARGDEF_STRIDEN(in_type, in, 1), MEMREF_ARGDEF_STRIDEN(out_type, out, 1), int64_t size);
+#define OP_DECL_CAST_2D                                                                               \
+    template <typename in_type, typename out_type>                                                    \
+    void spe_cast_2d(void * in, int64_t in_offset, int64_t in_stride, void * out, int64_t out_offset, \
+                     int64_t out_stride, int64_t x0, int64_t x1);
+
+#define OP_DECL_CLIP_2D                                                                               \
+    template <typename T>                                                                             \
+    void spe_clip_2d(void * in, int64_t in_offset, int64_t in_stride, void * out, int64_t out_offset, \
+                     int64_t out_stride, int64_t x0, int64_t x1, T minimum, T maximum);
+
+#define OP_DECL_QUANTIZE_2D                                                                               \
+    template <typename in_type, typename out_type>                                                        \
+    void spe_quantize_2d(void * in, int64_t in_offset, int64_t in_stride, void * out, int64_t out_offset, \
+                         int64_t out_stride, int64_t x0, int64_t x1, float out_scale, int32_t out_zero_point);
+
+#define OP_DECL_QUANTIZE_2D_DIVISION                                                                      \
+    template <typename in_type, typename out_type, typename division_type>                                \
+    void spe_quantize_2d(void * in, int64_t in_offset, int64_t in_stride, void * out, int64_t out_offset, \
+                         int64_t out_stride, int64_t x0, int64_t x1, float out_scale, int32_t out_zero_point);
+
+#define OP_DECL_DEQUANTIZE_2D                                                                               \
+    template <typename in_type, typename out_type>                                                          \
+    void spe_dequantize_2d(void * in, int64_t in_offset, int64_t in_stride, void * out, int64_t out_offset, \
+                           int64_t out_stride, int64_t x0, int64_t x1, float in_scale, int32_t in_zero_point);
+
+#define OP_DECL_REQUANTIZE_2D                                                                                 \
+    template <typename in_type, typename out_type>                                                            \
+    void spe_requantize_2d(void * in, int64_t in_offset, int64_t in_stride, void * out, int64_t out_offset,   \
+                           int64_t out_stride, int64_t x0, int64_t x1, float in_scale, int32_t in_zero_point, \
+                           float out_scale, int32_t out_zero_point);
+
+// Norm input/output row and channel strides are independent byte distances.
+// Gamma uses the output dtype. Optional statistics are float[n].
+// Skip and residual are dense InT[n,c], pre_bias is InT[c].
+#define OP_DECL_RMS_NORM_NC                                                                                          \
+    template <typename InT, typename OutT>                                                                           \
+    void spe_rms_norm_nc(void * in, int64_t in_offset, int64_t in_row_stride, int64_t in_chan_stride, void * gamma,  \
+                         void * out, int64_t out_offset, int64_t out_row_stride, int64_t out_chan_stride, int64_t n, \
+                         int64_t c, float epsilon);
+
+#define OP_DECL_SIMPLIFIED_LAYER_NORM_NC                                                                           \
+    template <typename InT, typename OutT>                                                                         \
+    void spe_simplified_layer_norm_nc(void * in, int64_t in_offset, int64_t in_row_stride, int64_t in_chan_stride, \
+                                      void * gamma, void * out, int64_t out_offset, int64_t out_row_stride,        \
+                                      int64_t out_chan_stride, float * inverse, int64_t n, int64_t c, float epsilon);
+
+#define OP_DECL_SKIP_SIMPLIFIED_LAYER_NORM_NC                                                                   \
+    template <typename InT, typename OutT>                                                                      \
+    void spe_skip_simplified_layer_norm_nc(                                                                     \
+        void * in, int64_t in_offset, int64_t in_row_stride, int64_t in_chan_stride, void * gamma, void * skip, \
+        void * pre_bias, void * out, int64_t out_offset, int64_t out_row_stride, int64_t out_chan_stride,       \
+        void * residual, float * mean, float * inverse, int64_t n, int64_t c, float epsilon);
+
+#define OP_DECL_LAYERNORM_NC                                                                                         \
+    template <typename in_type>                                                                                      \
+    void spe_layernorm_nc(void * in, int64_t in_offset, int64_t in_row_stride, int64_t in_chan_stride, void * gamma, \
+                          int64_t gamma_offset, void * beta, int64_t beta_offset, void * out, int64_t out_offset,    \
+                          int64_t out_row_stride, int64_t out_chan_stride, int64_t n, int64_t c, float epsilon,      \
+                          void * workspace);
 
 #define OP_DECL_REDUCE                                               \
     template <typename in_type, typename out_type, spe_reduce_op op> \
@@ -321,30 +386,6 @@ struct spe_kernel_block_m16n16k16 {
                                         int64_t channels, int64_t kernel_elements, int64_t input_increment,    \
                                         int64_t output_increment, int64_t channel_start, void * epilogue);
 
-#define OP_DECL_SOFTMAX_NC                                                                       \
-    template <typename T>                                                                        \
-    void spe_softmax_nc(void * input, int64_t input_offset, int64_t input_stride, void * output, \
-                        int64_t output_offset, int64_t output_stride, int64_t n, int64_t c, void * softmax_buffer);
-
-#define OP_DECL_SOFTMAX_CN                                                                       \
-    template <typename T>                                                                        \
-    void spe_softmax_cn(void * input, int64_t input_offset, int64_t input_stride, void * output, \
-                        int64_t output_offset, int64_t output_stride, int64_t n, int64_t c, void * softmax_buffer);
-
-#define OP_DECL_SOFTMAX_NC_QUANTIZE_SINGLE                                                                       \
-    template <typename T>                                                                                        \
-    void spe_softmax_nc_quantize_single(void * input, int64_t input_offset, int64_t input_stride, void * output, \
-                                        int64_t output_offset, int64_t output_stride, int64_t n, int64_t c,      \
-                                        void * softmax_buffer, float input_scale, int32_t input_zero_point,      \
-                                        float output_scale, int32_t output_zero_point, int64_t precision_mode);
-
-#define OP_DECL_SOFTMAX_CN_QUANTIZE_SINGLE                                                                       \
-    template <typename T>                                                                                        \
-    void spe_softmax_cn_quantize_single(void * input, int64_t input_offset, int64_t input_stride, void * output, \
-                                        int64_t output_offset, int64_t output_stride, int64_t n, int64_t c,      \
-                                        void * softmax_buffer, float input_scale, int32_t input_zero_point,      \
-                                        float output_scale, int32_t output_zero_point, int64_t precision_mode);
-
 #define OP_DECL_MEMCPY void spe_memcpy(void * dst, const void * src, int64_t size);
 
 #define OP_DECL_FILL_N template <size_t element_bytes> void * spe_fill_n(void * dst, const int64_t size, const void *);
@@ -358,18 +399,6 @@ struct spe_kernel_block_m16n16k16 {
     template <size_t element_bytes, mlir::speir::spekernel::SpinePadMode mode>                  \
     void spe_pad(MEMREF_ARGDEF_STRIDEN(uint8_t, in, 2), MEMREF_ARGDEF_STRIDEN(uint8_t, out, 2), \
                  const int64_t * in_shape, const int64_t * out_shape, const void * pad);
-
-#define OP_DECL_MEMCPY_QUANTIZE                                                                                 \
-    template <typename in_type>                                                                                 \
-    void spe_memcpy_quantize(void * in, int64_t in_offset, int64_t in_stride_0, void * out, int64_t out_offset, \
-                             int64_t out_stride_0, float in_scale, int32_t in_zero_point, float out_scale,      \
-                             int32_t out_zero_point, int64_t size);
-
-#define OP_DECL_MEMCPY2D_QUANTIZE                                                                                 \
-    template <typename in_type>                                                                                   \
-    void spe_memcpy2d_quantize(void * in, int64_t in_offset, int64_t in_stride_0, void * out, int64_t out_offset, \
-                               int64_t out_stride_0, float in_scale, int32_t in_zero_point, float out_scale,      \
-                               int32_t out_zero_point, int64_t n, int64_t c);
 
 #define OP_DECL_PERMUTE                                                                                    \
     template <size_t element_bytes>                                                                        \
@@ -396,39 +425,6 @@ struct spe_kernel_block_m16n16k16 {
                               int64_t output_offset, int64_t output_stride_0, void * resize_mask, int64_t channels, \
                               const int64_t * input_shape, const int64_t * output_shape, int64_t output_start,      \
                               int64_t output_count);
-
-#define OP_DECL_LAYERNORM                                                                                \
-    template <typename in_type, bool simplified>                                                         \
-    void spe_layernorm(void * in, int64_t in_offset, void * gamma, int64_t gamma_offset, void * beta,    \
-                       int64_t beta_offset, void * out, int64_t out_offset, int64_t size, float epsilon, \
-                       float * mean_out, float * inv_mean_square_out);
-
-#define OP_DECL_LAYERNORM_CN                                                                                    \
-    template <typename in_type>                                                                                 \
-    void spe_layernorm_cn(void * in, int64_t in_offset, int64_t in_stride, void * gamma, int64_t gamma_offset,  \
-                          void * beta, int64_t beta_offset, void * out, int64_t out_offset, int64_t out_stride, \
-                          int64_t n, int64_t c, float epsilon);
-
-#define OP_DECL_LAYERNORM_NC                                                                                        \
-    template <typename in_type, bool simplified>                                                                    \
-    void spe_layernorm_nc(void * in, int64_t in_offset, void * gamma, int64_t gamma_offset, void * beta,            \
-                          int64_t beta_offset, void * out, int64_t out_offset, int64_t n, int64_t c, float epsilon, \
-                          float * mean_out, float * inv_mean_square_out);
-
-#define OP_DECL_SKIP_LAYERNORM_NC                                                                                  \
-    template <typename in_type, bool simplified>                                                                   \
-    void spe_skip_layernorm_nc(void * in, int64_t in_offset, void * skip_in, int64_t skip_in_offset, void * gamma, \
-                               int64_t gamma_offset, void * beta, int64_t beta_offset, void * bias,                \
-                               int64_t bias_offset, void * out, int64_t out_offset, void * skip_out,               \
-                               int64_t skip_out_offset, int64_t n, int64_t c, float epsilon, float * mean_out,     \
-                               float * inv_mean_square_out);
-
-#define OP_DECL_SKIP_LAYERNORM                                                                                        \
-    template <typename in_type, bool simplified>                                                                      \
-    void spe_skip_layernorm(void * in, int64_t in_offset, void * skip_in, int64_t skip_in_offset, void * gamma,       \
-                            int64_t gamma_offset, void * beta, int64_t beta_offset, void * bias, int64_t bias_offset, \
-                            void * out, int64_t out_offset, void * skip_out, int64_t skip_out_offset, int64_t size,   \
-                            float epsilon, float * mean_out, float * inv_mean_square_out);
 
 #define OP_DECL_ROTARY_EMBEDDING_HD                                                                           \
     template <typename data_type, typename cache_type, bool interleaved>                                      \
@@ -811,15 +807,22 @@ template <class A, class B, class C> struct spe_direct_signature {
     }
 
 namespace scalar {
-OP_DECL_BINARY;
-OP_DECL_BINARY_2D;
-OP_DECL_BINARY_QUANTIZE;
-OP_DECL_UNARY;
-OP_DECL_UNARY_QUANTIZE;
+OP_DECL_SOFTMAX_NC;
+OP_DECL_SOFTMAX_CN;
+OP_DECL_UNARY_2D;
 OP_DECL_UNARY_2D_QUANTIZE;
-OP_DECL_QUANTIZE;
-OP_DECL_DEQUANTIZE;
-OP_DECL_CAST;
+OP_DECL_BINARY_2D;
+OP_DECL_BINARY_2D_QUANTIZE;
+OP_DECL_CAST_2D;
+OP_DECL_CLIP_2D;
+OP_DECL_QUANTIZE_2D;
+OP_DECL_QUANTIZE_2D_DIVISION;
+OP_DECL_DEQUANTIZE_2D;
+OP_DECL_REQUANTIZE_2D;
+OP_DECL_RMS_NORM_NC;
+OP_DECL_SIMPLIFIED_LAYER_NORM_NC;
+OP_DECL_SKIP_SIMPLIFIED_LAYER_NORM_NC;
+OP_DECL_LAYERNORM_NC;
 
 OP_DECL_REDUCE;
 OP_DECL_REDUCE_MAX_NC;
@@ -840,25 +843,14 @@ OP_DECL_REDUCE_SUM_CN_QUANTIZE_SINGLE;
 OP_DECL_MAXPOOL_NC;
 OP_DECL_AVGPOOL_NC;
 OP_DECL_AVGPOOL_NC_QUANTIZE_SINGLE;
-OP_DECL_SOFTMAX_NC;
-OP_DECL_SOFTMAX_NC_QUANTIZE_SINGLE;
-OP_DECL_SOFTMAX_CN;
-OP_DECL_SOFTMAX_CN_QUANTIZE_SINGLE;
 OP_DECL_MEMCPY;
 OP_DECL_FILL_N;
 OP_DECL_MEMCPY2D;
 OP_DECL_PAD;
-OP_DECL_MEMCPY_QUANTIZE;
-OP_DECL_MEMCPY2D_QUANTIZE;
 OP_DECL_PERMUTE;
 OP_DECL_PERMUTE_3D;
 OP_DECL_RESIZE_NEAREST_NC;
 OP_DECL_RESIZE_LINEAR_NC;
-OP_DECL_LAYERNORM;
-OP_DECL_LAYERNORM_CN;
-OP_DECL_LAYERNORM_NC;
-OP_DECL_SKIP_LAYERNORM;
-OP_DECL_SKIP_LAYERNORM_NC;
 OP_DECL_ROTARY_EMBEDDING_HD;
 OP_DECL_DWCONV2D_NC;
 OP_DECL_DWCONV_NC;
@@ -885,15 +877,22 @@ OP_DECL_IM2COL_PACK_2D_V2;
 }  // namespace scalar
 
 namespace rvv {
-OP_DECL_BINARY;
-OP_DECL_BINARY_2D;
-OP_DECL_BINARY_QUANTIZE;
-OP_DECL_UNARY;
-OP_DECL_UNARY_QUANTIZE;
+OP_DECL_SOFTMAX_NC;
+OP_DECL_SOFTMAX_CN;
+OP_DECL_UNARY_2D;
 OP_DECL_UNARY_2D_QUANTIZE;
-OP_DECL_QUANTIZE;
-OP_DECL_DEQUANTIZE;
-OP_DECL_CAST;
+OP_DECL_BINARY_2D;
+OP_DECL_BINARY_2D_QUANTIZE;
+OP_DECL_CAST_2D;
+OP_DECL_CLIP_2D;
+OP_DECL_QUANTIZE_2D;
+OP_DECL_QUANTIZE_2D_DIVISION;
+OP_DECL_DEQUANTIZE_2D;
+OP_DECL_REQUANTIZE_2D;
+OP_DECL_RMS_NORM_NC;
+OP_DECL_SIMPLIFIED_LAYER_NORM_NC;
+OP_DECL_SKIP_SIMPLIFIED_LAYER_NORM_NC;
+OP_DECL_LAYERNORM_NC;
 OP_DECL_REDUCE;
 OP_DECL_REDUCE_MAX_NC;
 OP_DECL_REDUCE_MAX_CN;
@@ -906,24 +905,13 @@ OP_DECL_REDUCE_AVG_NC_QUANTIZE_CHANNEL;
 OP_DECL_MAXPOOL_NC;
 OP_DECL_AVGPOOL_NC;
 OP_DECL_AVGPOOL_NC_QUANTIZE_SINGLE;
-OP_DECL_SOFTMAX_NC;
-OP_DECL_SOFTMAX_NC_QUANTIZE_SINGLE;
-OP_DECL_SOFTMAX_CN;
-OP_DECL_SOFTMAX_CN_QUANTIZE_SINGLE;
 OP_DECL_MEMCPY;
 OP_DECL_FILL_N;
 OP_DECL_MEMCPY2D;
 OP_DECL_PAD;
-OP_DECL_MEMCPY_QUANTIZE;
-OP_DECL_MEMCPY2D_QUANTIZE;
 OP_DECL_PERMUTE;
 OP_DECL_RESIZE_NEAREST_NC;
 OP_DECL_RESIZE_LINEAR_NC;
-OP_DECL_LAYERNORM;
-OP_DECL_LAYERNORM_CN;
-OP_DECL_LAYERNORM_NC;
-OP_DECL_SKIP_LAYERNORM;
-OP_DECL_SKIP_LAYERNORM_NC;
 OP_DECL_DWCONV_NC;
 OP_DECL_DWCONV_NC_QUANTIZE_CHANNEL;
 OP_DECL_IM2COL;

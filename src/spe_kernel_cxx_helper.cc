@@ -8,123 +8,6 @@
 #include "spe_kernel_common_inner.h"
 
 namespace mlir::speir::spekernel {
-spe_binary_function_def get_spe_binary_function(const uint64_t         march,
-                                                const std::type_info & lhs_type,
-                                                const std::type_info & rhs_type,
-                                                const std::type_info & out_type,
-                                                const spe_binary_op    op,
-                                                const bool             vector_scalar) {
-    spe_binary_function_def func;
-    RISCV_RVV_FUNC_INSTANCE(func, rvv::get_spe_binary_function(march, lhs_type, rhs_type, out_type, op, vector_scalar),
-                            binary_rvv);
-    GENERIC_FUNC_INSTANCE(func, scalar::get_spe_binary_function(march, lhs_type, rhs_type, out_type, op, vector_scalar),
-                          binary_scalar);
-
-    return nullptr;
-}
-
-spe_binary_2d_function_def get_spe_binary_2d_function(const uint64_t         march,
-                                                      const std::type_info & lhs_type,
-                                                      const std::type_info & rhs_type,
-                                                      const std::type_info & out_type,
-                                                      const spe_binary_op    op) {
-    spe_binary_2d_function_def func;
-    RISCV_RVV_FUNC_INSTANCE(func, rvv::get_spe_binary_2d_function(march, lhs_type, rhs_type, out_type, op),
-                            binary_2d_rvv);
-    GENERIC_FUNC_INSTANCE(func, scalar::get_spe_binary_2d_function(march, lhs_type, rhs_type, out_type, op),
-                          binary_2d_scalar);
-    return nullptr;
-}
-
-spe_binary_quantize_function_def get_spe_binary_quantize_function(const uint64_t         march,
-                                                                  const std::type_info & lhs_type,
-                                                                  const std::type_info & rhs_type,
-                                                                  const std::type_info & out_type,
-                                                                  const spe_binary_op    op,
-                                                                  const bool             vector_scalar) {
-    spe_binary_quantize_function_def func;
-    RISCV_RVV_FUNC_INSTANCE(
-        func, rvv::get_spe_binary_quantize_function(march, lhs_type, rhs_type, out_type, op, vector_scalar),
-        binary_quantize_rvv);
-    GENERIC_FUNC_INSTANCE(
-        func, scalar::get_spe_binary_quantize_function(march, lhs_type, rhs_type, out_type, op, vector_scalar),
-        binary_quantize_scalar);
-    return nullptr;
-}
-
-spe_unary_function_def get_spe_unary_function(const uint64_t         march,
-                                              const std::type_info & in_type,
-                                              const std::type_info & out_type,
-                                              const spe_unary_op     op) {
-    spe_unary_function_def func;
-    RISCV_RVV_FUNC_INSTANCE(func, rvv::get_spe_unary_function(march, in_type, out_type, op), unary_rvv);
-    GENERIC_FUNC_INSTANCE(func, scalar::get_spe_unary_function(march, in_type, out_type, op), unary_scalar);
-    return nullptr;
-}
-
-spe_unary_quantize_function_def get_spe_unary_quantize_function(const uint64_t         march,
-                                                                const std::type_info & in_type,
-                                                                const std::type_info & out_type,
-                                                                const spe_unary_op     op) {
-    spe_unary_quantize_function_def func;
-    RISCV_RVV_FUNC_INSTANCE(func, rvv::get_spe_unary_quantize_function(march, in_type, out_type, op),
-                            unary_quantize_rvv);
-    GENERIC_FUNC_INSTANCE(func, scalar::get_spe_unary_quantize_function(march, in_type, out_type, op),
-                          unary_quantize_scalar);
-    return nullptr;
-}
-
-spe_unary_2d_quantize_function_def get_spe_unary_2d_quantize_function(const uint64_t         march,
-                                                                      const std::type_info & in_type,
-                                                                      const std::type_info & out_type,
-                                                                      const spe_unary_op     op) {
-    spe_unary_2d_quantize_function_def func;
-    RISCV_RVV_FUNC_INSTANCE(func, rvv::get_spe_unary_2d_quantize_function(march, in_type, out_type, op),
-                            unary_2d_quantize_rvv);
-    GENERIC_FUNC_INSTANCE(func, scalar::get_spe_unary_2d_quantize_function(march, in_type, out_type, op),
-                          unary_2d_quantize_scalar);
-    return nullptr;
-}
-
-spe_quantize_function_def get_spe_quantize_function(const uint64_t         march,
-                                                    const std::type_info & in_type,
-                                                    const std::type_info & out_type) {
-    spe_quantize_function_def func;
-    RISCV_RVV_FUNC_INSTANCE(func, rvv::get_spe_quantize_function(march, in_type, out_type), quantize_rvv);
-    GENERIC_FUNC_INSTANCE(func, scalar::get_spe_quantize_function(march, in_type, out_type), quantize_scalar);
-    return nullptr;
-}
-
-spe_quantize_function_def get_spe_quantize_with_scale_type_function(const uint64_t         march,
-                                                                    const std::type_info & in_type,
-                                                                    const std::type_info & scale_type,
-                                                                    const std::type_info & out_type) {
-    spe_quantize_function_def func;
-    RISCV_RVV_FUNC_INSTANCE(func, rvv::get_spe_quantize_with_scale_type_function(march, in_type, scale_type, out_type),
-                            quantize_with_scale_type_rvv);
-    GENERIC_FUNC_INSTANCE(func, scalar::get_spe_quantize_with_scale_type_function(march, in_type, scale_type, out_type),
-                          quantize_with_scale_type_scalar);
-    return nullptr;
-}
-
-spe_dequantize_function_def get_spe_dequantize_function(const uint64_t         march,
-                                                        const std::type_info & in_type,
-                                                        const std::type_info & out_type) {
-    spe_dequantize_function_def func;
-    RISCV_RVV_FUNC_INSTANCE(func, rvv::get_spe_dequantize_function(march, in_type, out_type), dequantize_rvv);
-    GENERIC_FUNC_INSTANCE(func, scalar::get_spe_dequantize_function(march, in_type, out_type), dequantize_scalar);
-    return nullptr;
-}
-
-spe_cast_function_def get_spe_cast_function(const uint64_t         march,
-                                            const std::type_info & in_type,
-                                            const std::type_info & out_type) {
-    spe_cast_function_def func;
-    RISCV_RVV_FUNC_INSTANCE(func, rvv::get_spe_cast_function(march, in_type, out_type), cast_rvv);
-    GENERIC_FUNC_INSTANCE(func, scalar::get_spe_cast_function(march, in_type, out_type), cast_scalar);
-    return nullptr;
-}
-
 spe_reduce_function_def get_spe_reduce_function(const uint64_t         march,
                                                 const std::type_info & in_type,
                                                 const std::type_info & out_type,
@@ -329,40 +212,6 @@ spe_avgpool_nc_quantize_single_function_def get_spe_avgpool_nc_quantize_single_f
     return nullptr;
 }
 
-spe_softmax_function_def get_spe_softmax_nc_function(const uint64_t march, const std::type_info & datatype) {
-    spe_softmax_function_def func;
-    RISCV_RVV_FUNC_INSTANCE(func, rvv::get_spe_softmax_nc_function(march, datatype), softmax_nc_rvv);
-    GENERIC_FUNC_INSTANCE(func, scalar::get_spe_softmax_nc_function(march, datatype), softmax_nc_scalar);
-    return nullptr;
-}
-
-spe_softmax_quantize_single_function_def get_spe_softmax_nc_quantize_single_function(const uint64_t         march,
-                                                                                     const std::type_info & datatype) {
-    spe_softmax_quantize_single_function_def func;
-    RISCV_RVV_FUNC_INSTANCE(func, rvv::get_spe_softmax_nc_quantize_single_function(march, datatype),
-                            softmax_nc_quantize_single_rvv);
-    GENERIC_FUNC_INSTANCE(func, scalar::get_spe_softmax_nc_quantize_single_function(march, datatype),
-                          softmax_nc_quantize_single_scalar);
-    return nullptr;
-}
-
-spe_softmax_function_def get_spe_softmax_cn_function(const uint64_t march, const std::type_info & datatype) {
-    spe_softmax_function_def func;
-    RISCV_RVV_FUNC_INSTANCE(func, rvv::get_spe_softmax_cn_function(march, datatype), softmax_cn_rvv);
-    GENERIC_FUNC_INSTANCE(func, scalar::get_spe_softmax_cn_function(march, datatype), softmax_cn_scalar);
-    return nullptr;
-}
-
-spe_softmax_quantize_single_function_def get_spe_softmax_cn_quantize_single_function(const uint64_t         march,
-                                                                                     const std::type_info & datatype) {
-    spe_softmax_quantize_single_function_def func;
-    RISCV_RVV_FUNC_INSTANCE(func, rvv::get_spe_softmax_cn_quantize_single_function(march, datatype),
-                            softmax_cn_quantize_single_rvv);
-    GENERIC_FUNC_INSTANCE(func, scalar::get_spe_softmax_cn_quantize_single_function(march, datatype),
-                          softmax_cn_quantize_single_scalar);
-    return nullptr;
-}
-
 spe_memcpy_function_def get_spe_memcpy_function(const uint64_t march) {
     spe_memcpy_function_def func;
     RISCV_RVV_FUNC_INSTANCE(func, rvv::get_spe_memcpy_function(march), memcpy_rvv);
@@ -381,23 +230,6 @@ spe_memcpy2d_function_def get_spe_memcpy2d_function(const uint64_t march, const 
     spe_memcpy2d_function_def func;
     RISCV_RVV_FUNC_INSTANCE(func, rvv::get_spe_memcpy2d_function(march, element_bytes), memcpy2d_rvv);
     GENERIC_FUNC_INSTANCE(func, scalar::get_spe_memcpy2d_function(march, element_bytes), memcpy2d_scalar);
-    return nullptr;
-}
-
-spe_memcpy_quantize_function_def get_spe_memcpy_quantize_function(const uint64_t         march,
-                                                                  const std::type_info & datatype) {
-    spe_memcpy_quantize_function_def func;
-    RISCV_RVV_FUNC_INSTANCE(func, rvv::get_spe_memcpy_quantize_function(march, datatype), spe_memcpy_quantize_rvv);
-    GENERIC_FUNC_INSTANCE(func, scalar::get_spe_memcpy_quantize_function(march, datatype), spe_memcpy_quantize_scalar);
-    return nullptr;
-}
-
-spe_memcpy2d_quantize_function_def get_spe_memcpy2d_quantize_function(const uint64_t         march,
-                                                                      const std::type_info & datatype) {
-    spe_memcpy2d_quantize_function_def func;
-    RISCV_RVV_FUNC_INSTANCE(func, rvv::get_spe_memcpy2d_quantize_function(march, datatype), spe_memcpy2d_quantize_rvv);
-    GENERIC_FUNC_INSTANCE(func, scalar::get_spe_memcpy2d_quantize_function(march, datatype),
-                          spe_memcpy2d_quantize_scalar);
     return nullptr;
 }
 
@@ -438,54 +270,6 @@ spe_resize_linear_nc_function_def get_spe_resize_linear_nc_function(const uint64
                             resize_linear_nc_rvv);
     GENERIC_FUNC_INSTANCE(func, scalar::get_spe_resize_linear_nc_function(march, datatype, coordinate_mode, rank),
                           resize_linear_nc_scalar);
-    return nullptr;
-}
-
-spe_layernorm_function_def get_spe_layernorm_function(const uint64_t         march,
-                                                      const std::type_info & datatype,
-                                                      const bool             simplified) {
-    spe_layernorm_function_def func;
-    RISCV_RVV_FUNC_INSTANCE(func, rvv::get_spe_layernorm_function(march, datatype, simplified), layernorm_rvv);
-    GENERIC_FUNC_INSTANCE(func, scalar::get_spe_layernorm_function(march, datatype, simplified), layernorm_scalar);
-    return nullptr;
-}
-
-spe_layernorm_cn_function_def get_spe_layernorm_cn_function(const uint64_t march, const std::type_info & datatype) {
-    spe_layernorm_cn_function_def func;
-    RISCV_RVV_FUNC_INSTANCE(func, rvv::get_spe_layernorm_cn_function(march, datatype), layernorm_cn_rvv);
-    GENERIC_FUNC_INSTANCE(func, scalar::get_spe_layernorm_cn_function(march, datatype), layernorm_cn_scalar);
-    return nullptr;
-}
-
-spe_layernorm_nc_function_def get_spe_layernorm_nc_function(const uint64_t         march,
-                                                            const std::type_info & datatype,
-                                                            const bool             simplified) {
-    spe_layernorm_nc_function_def func;
-    RISCV_RVV_FUNC_INSTANCE(func, rvv::get_spe_layernorm_nc_function(march, datatype, simplified), layernorm_nc_rvv);
-    GENERIC_FUNC_INSTANCE(func, scalar::get_spe_layernorm_nc_function(march, datatype, simplified),
-                          layernorm_nc_scalar);
-    return nullptr;
-}
-
-spe_skip_layernorm_function_def get_spe_skip_layernorm_function(const uint64_t         march,
-                                                                const std::type_info & datatype,
-                                                                const bool             simplified) {
-    spe_skip_layernorm_function_def func;
-    RISCV_RVV_FUNC_INSTANCE(func, rvv::get_spe_skip_layernorm_function(march, datatype, simplified),
-                            skip_layernorm_rvv);
-    GENERIC_FUNC_INSTANCE(func, scalar::get_spe_skip_layernorm_function(march, datatype, simplified),
-                          skip_layernorm_scalar);
-    return nullptr;
-}
-
-spe_skip_layernorm_nc_function_def get_spe_skip_layernorm_nc_function(const uint64_t         march,
-                                                                      const std::type_info & datatype,
-                                                                      const bool             simplified) {
-    spe_skip_layernorm_nc_function_def func;
-    RISCV_RVV_FUNC_INSTANCE(func, rvv::get_spe_skip_layernorm_nc_function(march, datatype, simplified),
-                            skip_layernorm_nc_rvv);
-    GENERIC_FUNC_INSTANCE(func, scalar::get_spe_skip_layernorm_nc_function(march, datatype, simplified),
-                          skip_layernorm_nc_scalar);
     return nullptr;
 }
 

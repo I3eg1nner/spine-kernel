@@ -8,7 +8,7 @@
 
 ## 接口
 
-[spe_concat](#spe_concat) · [spe_concat_quantize](#spe_concat_quantize) · [spe_fill_n](#spe_fill_n) · [spe_memcpy](#spe_memcpy) · [spe_memcpy2d](#spe_memcpy2d) · [spe_memcpy2d_quantize](#spe_memcpy2d_quantize) · [spe_memcpy_quantize](#spe_memcpy_quantize) · [spe_pad](#spe_pad) · [spe_permute](#spe_permute) · [spe_permute_3d](#spe_permute_3d) · [spe_split](#spe_split)
+[spe_concat](#spe_concat) · [spe_concat_quantize](#spe_concat_quantize) · [spe_fill_n](#spe_fill_n) · [spe_memcpy](#spe_memcpy) · [spe_memcpy2d](#spe_memcpy2d) · [spe_pad](#spe_pad) · [spe_permute](#spe_permute) · [spe_permute_3d](#spe_permute_3d) · [spe_split](#spe_split)
 
 ### spe_concat
 
@@ -221,92 +221,6 @@ using spe_memcpy2d_function_def =
 
 </details>
 
-### spe_memcpy2d_quantize
-
-**utility**　直调 `scalar、rvv`　工厂 `rvv → scalar`　`stable`
-
-**语义**　逐行按单一比例和零点转换量化域。scalar 先以 float 求 `r = in_scale / out_scale`，再计算 `clamp(nearbyintf((q − in_zero_point) × r) + out_zero_point)`，夹到目标整数范围。
-
-**调用约束**　`restricted`。`n` 行、每行 `c` 个连续元素，偏移和行距均以字节为单位，行距应覆盖所有列。输入输出同为 `int8_t` 或同为 `uint8_t`，分别使用该类型范围内的零点，比例取有限正值。
-
-**特化与陷阱**　接口中的单个 stride 表示行距。scalar 在舍入后加输出零点，遇到半整数时结果可能与先加零点再舍入的量化入口不同。查找示例为 `get_spe_memcpy2d_quantize_function(0, typeid(uint8_t))`。
-
-<details><summary>接口与模板参数 · get_spe_memcpy2d_quantize_function</summary>
-
-```cpp
-// scalar, rvv
-template <typename in_type>
-void spe_memcpy2d_quantize(void *in, int64_t in_offset, int64_t in_stride_0, void *out,
-                           int64_t out_offset, int64_t out_stride_0, float in_scale,
-                           int32_t in_zero_point, float out_scale, int32_t out_zero_point, int64_t n,
-                           int64_t c);
-
-// mlir::speir::spekernel
-spe_memcpy2d_quantize_function_def get_spe_memcpy2d_quantize_function(const uint64_t march,
-                                                                      const std::type_info &datatype);
-
-// 工厂返回的可调用类型
-using spe_memcpy2d_quantize_function_def =
-    std::function<void(void *in, int64_t in_offset, int64_t in_stride_0, void *out, int64_t out_offset,
-                       int64_t out_stride_0, float in_scale, int32_t in_zero_point, float out_scale,
-                       int32_t out_zero_point, int64_t n, int64_t c)>;
-```
-
-</details>
-
-<details><summary>工厂查找参数与状态（4 组后端条件）</summary>
-
-省略首参 `march`。其余参数依次为 `datatype`。
-
-| 查找参数 | 登记后端 | 状态 | 登记编号 |
-| --- | --- | --- | --- |
-| `typeid(uint8_t)` | scalar、rvv | `stable` | `#371`、`#373` |
-| `typeid(int8_t)` | scalar、rvv | `stable` | `#372`、`#374` |
-
-</details>
-
-### spe_memcpy_quantize
-
-**utility**　直调 `scalar、rvv`　工厂 `rvv → scalar`　`stable`
-
-**语义**　将连续向量转换到新的量化域。scalar 先计算 `nearbyintf((q − in_zero_point) × (in_scale / out_scale))`，加输出零点后饱和到有符号 8 位。
-
-**调用约束**　`contiguous`。`size` 个 `int8_t`，偏移用字节，输入输出步长均传 1。遍历直接递增指针。比例取有限正值，零点须在 `[-128,127]`，RVV 会将其窄化为 int8。
-
-**特化与陷阱**　该一维工厂只有 `int8_t`。`uint8_t` 可查二维入口并把行数设为 1。查找示例为 `get_spe_memcpy_quantize_function(0, typeid(int8_t))`。
-
-<details><summary>接口与模板参数 · get_spe_memcpy_quantize_function</summary>
-
-```cpp
-// scalar, rvv
-template <typename in_type>
-void spe_memcpy_quantize(void *in, int64_t in_offset, int64_t in_stride_0, void *out,
-                         int64_t out_offset, int64_t out_stride_0, float in_scale,
-                         int32_t in_zero_point, float out_scale, int32_t out_zero_point, int64_t size);
-
-// mlir::speir::spekernel
-spe_memcpy_quantize_function_def get_spe_memcpy_quantize_function(const uint64_t march,
-                                                                  const std::type_info &datatype);
-
-// 工厂返回的可调用类型
-using spe_memcpy_quantize_function_def =
-    std::function<void(void *in, int64_t in_offset, int64_t in_stride_0, void *out, int64_t out_offset,
-                       int64_t out_stride_0, float in_scale, int32_t in_zero_point, float out_scale,
-                       int32_t out_zero_point, int64_t size)>;
-```
-
-</details>
-
-<details><summary>工厂查找参数与状态（2 组后端条件）</summary>
-
-省略首参 `march`。其余参数依次为 `datatype`。
-
-| 查找参数 | 登记后端 | 状态 | 登记编号 |
-| --- | --- | --- | --- |
-| `typeid(int8_t)` | scalar、rvv | `stable` | `#375`、`#376` |
-
-</details>
-
 ### spe_pad
 
 [RVV 直调链接失败](#okf-016)
@@ -495,7 +409,7 @@ using spe_split_function_def = std::function<void(
 | 入口 | 需要另核算的区域 |
 | --- | --- |
 | `spe_fill_n`、`spe_pad` | 另备一个完整填充值。Fill 的 size 计元素。Pad 为二维右侧填充，输出按 out_shape 和实际步长分配，建议与输入等高 |
-| `spe_memcpy`、`spe_memcpy_quantize`、`spe_memcpy2d`、`spe_memcpy2d_quantize` | 普通一维 size 计字节，量化一维计 int8 元素。二维按 n 行、每行 c 个元素分别核算两端行距 |
+| `spe_memcpy`、`spe_memcpy2d` | 一维 size 计字节。二维按 n 行、每行 c 个元素分别核算两端行距。再量化见 [spe_requantize_2d](pointwise.md#spe_requantize_2d) |
 | `spe_concat`、`spe_concat_quantize`、`spe_split` | 拼接的指针、偏移、步长、宽度和量化版的比例、零点各 num_inputs 项。拆分的输出指针、非空 split_sizes 各 num_outputs 项，公共行距覆盖最宽分段 |
 
 [`spe_permute`](#spe_permute) 的 `cache_buffer` 在 scalar、RVV 可空。[IME2](../../src/ime2/spe_permute.cc#L17) 对紧排方阵可使用独立连续缓存。单字节 128×128 需 16384 字节，双字节 64×64 需 8192 字节，四字节 32×32 需 4096 字节。上述形状传空转入 RVV。另备同容量的输入、输出各一份。[`spe_permute_3d`](#spe_permute_3d) 按轴置换后的三维形状和字节步长计算输出，无此缓存参数。

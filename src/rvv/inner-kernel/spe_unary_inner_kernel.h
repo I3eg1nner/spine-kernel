@@ -1,9 +1,13 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025 SpacemiT. All rights reserved.
 // SPDX-License-Identifier: MIT
 
-#include "spe_kernel_helper.h"
+#pragma once
 
-namespace mlir::speir::spekernel::rvv {
+// Migrated from spine-kernel RVV asm; retain its numerical algorithms.
+#include "spe_kernel_common_inner.h"
+
+namespace mlir::speir::spekernel::rvv::pointwise_detail {
+using namespace mlir::speir::spekernel;
 
 // float 16
 SPINE_FORCE_INLINE void _spe_unary_f16f16_relu(const void * in, void * out, int64_t size) {
@@ -22,9 +26,11 @@ SPINE_FORCE_INLINE void _spe_unary_f16f16_relu(const void * in, void * out, int6
         "sub                    t2, t2, t0                  \n\t"
         "bnez                   t2, LOOP_N%=                \n\t"
 
-        : [SRC] "+r"(in), [DST] "+r"(out)
+        : [SRC] "+&r"(in), [DST] "+&r"(out)
         : [N] "r"(size), [minimum] "f"(minimum)
-        : "cc", "t0", "t1", "t2");
+        : "memory", "cc", "t0", "t1", "t2", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11",
+          "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26",
+          "v27", "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f16f16_leakyrelu(const void * in,
@@ -47,9 +53,11 @@ SPINE_FORCE_INLINE void _spe_unary_f16f16_leakyrelu(const void * in,
         "vse16.v                v0,   (%[y])                \n\t"
         "add                    %[y], %[y],  t0             \n\t"
         "bnez                   %[n], LOOP%=                \n\t"
-        : [n] "+r"(size), [x] "+r"(in), [y] "+r"(out)
+        : [n] "+&r"(size), [x] "+&r"(in), [y] "+&r"(out)
         : [relu_min] "f"(min), [relu_alpha] "f"(alpha)
-        : "cc", "t0");
+        : "memory", "cc", "t0", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13",
+          "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28",
+          "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f16f16_tanh(const void * in, void * out, int64_t size) {
@@ -60,7 +68,7 @@ SPINE_FORCE_INLINE void _spe_unary_f16f16_tanh(const void * in, void * out, int6
         "mv                     s2, %[DST]                  \n\t"
 
         ".align 4                                           \n\t"
-        "_TANH_LEN_LPST:                                    \n\t"
+        "_TANH_LEN_LPST%=:                                    \n\t"
 
         "vsetvli                t0, t3, e16, m4, tu, mu     \n\t"
 
@@ -109,9 +117,9 @@ SPINE_FORCE_INLINE void _spe_unary_f16f16_tanh(const void * in, void * out, int6
         "slli                   t0, t0, 1                   \n\t"
         "add                    s1, s1, t0                  \n\t"
         "add                    s2, s2, t0                  \n\t"
-        "bgtz                   t3, _TANH_LEN_LPST          \n\t"
+        "bgtz                   t3, _TANH_LEN_LPST%=          \n\t"
 
-        "_TANH_LEN_LPND:                                    \n\t"
+        "_TANH_LEN_LPND%=:                                    \n\t"
 
         :
         : [SRC] "r"(in), [DST] "r"(out), [LEN] "r"(size), [LowerRange] "f"((SpeTanhConstants_RVV.LowerRange)),
@@ -121,7 +129,9 @@ SPINE_FORCE_INLINE void _spe_unary_f16f16_tanh(const void * in, void * out, int6
           [alpha_3] "f"((SpeTanhConstants_RVV.alpha_3)), [alpha_1] "f"((SpeTanhConstants_RVV.alpha_1)),
           [beta_6] "f"((SpeTanhConstants_RVV.beta_6)), [beta_4] "f"((SpeTanhConstants_RVV.beta_4)),
           [beta_2] "f"((SpeTanhConstants_RVV.beta_2)), [beta_0] "f"((SpeTanhConstants_RVV.beta_0))
-        : "cc", "s1", "s2", "t0", "t3");
+        : "memory", "cc", "s1", "s2", "t0", "t3", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10",
+          "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25",
+          "v26", "v27", "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f16f16_sigmoid(const void * in, void * out, int64_t size) {
@@ -179,13 +189,15 @@ SPINE_FORCE_INLINE void _spe_unary_f16f16_sigmoid(const void * in, void * out, i
         "sub                    %[n], %[n], t1              \n\t"
         "bnez                   %[n], LOOP%=                \n\t"
 
-        : [n] "+r"(size), [x] "+r"(in), [y] "+r"(out)
+        : [n] "+&r"(size), [x] "+&r"(in), [y] "+&r"(out)
         : [vmagic_bias] "f"(SpeSigmoidConstants.vmagic_bias), [vminus_log2e] "f"(SpeSigmoidConstants.vminus_log2e),
           [vln2_hi] "f"(SpeSigmoidConstants.vln2_hi), [vln2_lo] "f"(SpeSigmoidConstants.vln2_lo),
           [vc1] "f"(SpeSigmoidConstants.vc1), [vc2] "f"(SpeSigmoidConstants.vc2), [vc3] "f"(SpeSigmoidConstants.vc3),
           [vc4] "f"(SpeSigmoidConstants.vc4), [vc5] "f"(SpeSigmoidConstants.vc5), [vone] "f"(SpeSigmoidConstants.vone),
           [vdenorm_cutoff] "f"(SpeSigmoidConstants.vdenorm_cutoff)
-        : "cc", "t2", "t1", "t6");
+        : "memory", "cc", "t2", "t1", "t6", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11",
+          "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26",
+          "v27", "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f16f16_clip(const void * in,
@@ -209,9 +221,11 @@ SPINE_FORCE_INLINE void _spe_unary_f16f16_clip(const void * in,
         "sub                    t1, t1, t0                  \n\t"
         "bnez                   t1, LOOP_N%=                \n\t"
 
-        : [SRC] "+r"(in), [DST] "+r"(out)
+        : [SRC] "+&r"(in), [DST] "+&r"(out)
         : [N] "r"(size), [minimum] "f"(min), [maximum] "f"(max)
-        : "cc", "t0", "t1");
+        : "memory", "cc", "t0", "t1", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12",
+          "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27",
+          "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f16f16_hardsigmoid(const void * in,
@@ -246,7 +260,9 @@ SPINE_FORCE_INLINE void _spe_unary_f16f16_hardsigmoid(const void * in,
         :
         : [size] "r"(size), [in] "r"(in), [out] "r"(out), [alpha] "f"((float) alpha), [beta] "f"((float) beta),
           [f_max] "f"((float) max), [f_min] "f"((float) min)
-        : "cc", "t0", "t1", "s1", "s2");
+        : "memory", "cc", "t0", "t1", "s1", "s2", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10",
+          "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25",
+          "v26", "v27", "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f16f16_swish(const void * in, void * out, int64_t size, float alpha) {
@@ -307,7 +323,7 @@ SPINE_FORCE_INLINE void _spe_unary_f16f16_swish(const void * in, void * out, int
         "sub                    %[n], %[n], t1              \n\t"
         "bnez                   %[n], LOOP%=                \n\t"
 
-        : [n] "+r"(size), [x] "+r"(in), [y] "+r"(out)
+        : [n] "+&r"(size), [x] "+&r"(in), [y] "+&r"(out)
         : [alpha] "f"(alpha), [vmagic_bias] "f"((SpeSigmoidConstants.vmagic_bias)),
           [vminus_log2e] "f"((SpeSigmoidConstants.vminus_log2e)), [vln2_hi] "f"((SpeSigmoidConstants.vln2_hi)),
           [vln2_lo] "f"((SpeSigmoidConstants.vln2_lo)), [vc1] "f"((SpeSigmoidConstants.vc1)),
@@ -315,7 +331,9 @@ SPINE_FORCE_INLINE void _spe_unary_f16f16_swish(const void * in, void * out, int
           [vc4] "f"((SpeSigmoidConstants.vc4)), [vc5] "f"((SpeSigmoidConstants.vc5)),
           [vone] "f"((SpeSigmoidConstants.vone)), [vdenorm_cutoff] "f"((SpeSigmoidConstants.vdenorm_cutoff)),
           [fp16max] "f"(65504.0f), [fp16min] "f"(-65504.0f)
-        : "cc", "t2", "t1", "t6");
+        : "memory", "cc", "t2", "t1", "t6", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11",
+          "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26",
+          "v27", "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f16f16_quickgelu(const void * in, void * out, int64_t size) {
@@ -353,7 +371,9 @@ SPINE_FORCE_INLINE void _spe_unary_f16f16_hardswish(const void * in,
         :
         : [size] "r"(size), [in] "r"(in), [out] "r"(out), [alpha] "f"(alpha), [beta] "f"(beta),
           [f_max] "f"((float) 1.0f), [f_min] "f"((float) 0.0f)
-        : "cc", "t0", "t1", "s1", "s2");
+        : "memory", "cc", "t0", "t1", "s1", "s2", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10",
+          "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25",
+          "v26", "v27", "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f16f16_elu(const void * in, void * out, int64_t size, float alpha) {
@@ -430,13 +450,15 @@ SPINE_FORCE_INLINE void _spe_unary_f16f16_elu(const void * in, void * out, int64
         "sub                    t2, t2, t0                  \n\t"
         "bnez                   t2, LOOP_N%=                \n\t"
 
-        : [SRC] "+r"(in), [DST] "+r"(out)
+        : [SRC] "+&r"(in), [DST] "+&r"(out)
         : [N] "r"(size), [LowerRange] "f"(LowerRange), [UpperRange] "f"(UpperRange), [RoundingBias] "f"(RoundingBias),
           [Log2Reciprocal] "f"(Log2Reciprocal), [Log2High] "f"(Log2High), [Log2Low] "f"(Log2Low),
           [MaximumExponent] "r"(MaximumExponent), [MinimumExponent] "r"(MinimumExponent), [poly_0] "f"(poly_0),
           [poly_1] "f"(poly_1), [poly_2] "f"(poly_2), [poly_3] "f"(poly_3), [poly_4] "f"(poly_4),
           [poly_56] "f"(poly_56), [alpha] "f"(alpha)
-        : "cc", "t2", "t0");
+        : "memory", "cc", "t2", "t0", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12",
+          "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27",
+          "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f16f16_selu(const void * in, void * out, int64_t size, float alpha, float gamma) {
@@ -516,13 +538,15 @@ SPINE_FORCE_INLINE void _spe_unary_f16f16_selu(const void * in, void * out, int6
         "sub                    t2, t2, t0                  \n\t"
         "bnez                   t2, LOOP_N%=                \n\t"
 
-        : [SRC] "+r"(in), [DST] "+r"(out)
+        : [SRC] "+&r"(in), [DST] "+&r"(out)
         : [N] "r"(size), [LowerRange] "f"(LowerRange), [UpperRange] "f"(UpperRange), [RoundingBias] "f"(RoundingBias),
           [Log2Reciprocal] "f"(Log2Reciprocal), [Log2High] "f"(Log2High), [Log2Low] "f"(Log2Low),
           [MaximumExponent] "r"(MaximumExponent), [MinimumExponent] "r"(MinimumExponent), [poly_0] "f"(poly_0),
           [poly_1] "f"(poly_1), [poly_2] "f"(poly_2), [poly_3] "f"(poly_3), [poly_4] "f"(poly_4),
           [poly_56] "f"(poly_56), [alpha_gamma] "f"(alpha_gamma), [gamma] "f"(gamma)
-        : "cc", "t2", "t0");
+        : "memory", "cc", "t2", "t0", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12",
+          "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27",
+          "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f16f16_gelutanh(const void * in, void * out, int64_t size) {
@@ -611,149 +635,77 @@ SPINE_FORCE_INLINE void _spe_unary_f16f16_gelutanh(const void * in, void * out, 
           [alpha_3] "f"(alpha_3), [alpha_1] "f"(alpha_1), [beta_4] "f"(beta_4), [beta_2] "f"(beta_2),
           [beta_0] "f"(beta_0), [alpha_13] "f"(alpha_13), [beta_6] "f"(beta_6), [zero_point_five] "f"((float) 0.5f),
           [o_min] "f"(output_min), [o_max] "f"(output_max)
-        : "cc", "t0", "t1", "s1", "s2");
+        : "memory", "cc", "t0", "t1", "s1", "s2", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10",
+          "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25",
+          "v26", "v27", "v28", "v29", "v30", "v31");
+}
+
+// For a = |x|, Q(a) = erfc(a / sqrt(2)) / 2. Evaluate the small positive
+// tail directly, avoiding cancellation in 1 + erf(x / sqrt(2)) for x < 0.
+// Both input types share the same FP32 approximation.
+SPINE_FORCE_INLINE vfloat32m4_t GeluErfF32(vfloat32m4_t x, size_t vl) {
+    // Limit a before squaring to keep range reduction safe for any input.
+    auto       a   = __riscv_vfmin_vf_f32m4(__riscv_vfabs_v_f32m4(x, vl), 13.5f, vl);
+    auto       d   = __riscv_vfadd_vf_f32m4(a, 2.5f, vl);
+    // Two Newton steps refine the 7-bit reciprocal to FP32 accuracy.
+    auto       inv = __riscv_vfrec7_v_f32m4(d, vl);
+    const auto one = __riscv_vfmv_v_f_f32m4(1.0f, vl);
+    for (int step = 0; step < 2; ++step) {
+        auto error = __riscv_vfnmsac_vv_f32m4(one, d, inv, vl);
+        inv        = __riscv_vfmacc_vv_f32m4(inv, inv, error, vl);
+    }
+
+    // Degree-9 Chebyshev interpolant of (a + 2.5) * erfcx(a/sqrt(2)) / 2
+    // on t = (a - 2.5)/(a + 2.5) in [-1, 11/16], in the power basis.
+    auto t     = __riscv_vfmul_vv_f32m4(__riscv_vfsub_vf_f32m4(a, 2.5f, vl), inv, vl);
+    auto p     = __riscv_vfmv_v_f_f32m4(0.7066566606f, vl);
+    p          = __riscv_vfmacc_vf_f32m4(p, -0.4336919965f, t, vl);
+    // Accumulating successive powers with vector-scalar FMAs avoids
+    // materializing a vector register group for each coefficient.
+    auto power = t;
+    for (float c : { 0.1319869307f, 0.009235658617f, -0.01638569205f, -0.001599918495f, 0.002522282649f,
+                     0.0006825439112f, -0.0003098273434f, -0.0001559488953f }) {
+        power = __riscv_vfmul_vv_f32m4(power, t, vl);
+        p     = __riscv_vfmacc_vf_f32m4(p, c, power, vl);
+    }
+    p = __riscv_vfmul_vv_f32m4(p, inv, vl);
+
+    // Keep GCC from interleaving the two polynomials and spilling m4
+    // groups to the stack. This register constraint emits no instructions.
+    asm volatile("" : "+vr"(a), "+vr"(p), "+vr"(x));
+
+    // Reuse the erf exponential on the reduced argument r = -a*a/2 - n*ln(2).
+    // Exp_C rounds the base-2 exponent and leaves n in the low mantissa
+    // bits. Clamp n at -127 so the scale becomes zero instead of wrapping.
+    const auto & k      = SpeErfConstants_RVV;
+    auto         z      = __riscv_vfmul_vf_f32m4(__riscv_vfmul_vv_f32m4(a, a, vl), -0.5f, vl);
+    auto         biased = __riscv_vfmacc_vf_f32m4(__riscv_vfmv_v_f_f32m4(k.Exp_C, vl), k.Exp_Log2Reciprocal, z, vl);
+    biased              = __riscv_vfmax_vf_f32m4(biased, k.Exp_C - 127.f, vl);
+    auto n              = __riscv_vfsub_vf_f32m4(biased, k.Exp_C, vl);
+    auto r              = __riscv_vfmacc_vf_f32m4(z, k.Exp_log2_hi, n, vl);
+    r                   = __riscv_vfmacc_vf_f32m4(r, k.Exp_log2_lo, n, vl);
+    auto bits           = __riscv_vadd_vx_i32m4(__riscv_vreinterpret_v_f32m4_i32m4(biased), k.Exp_X7F, vl);
+    auto scale          = __riscv_vreinterpret_v_i32m4_f32m4(__riscv_vsll_vx_i32m4(bits, 23, vl));
+    auto y              = __riscv_vfadd_vf_f32m4(r, 1.0f, vl);
+    power               = r;
+    for (float c : { k.Exp_P4, k.Exp_P3, k.Exp_P2, k.Exp_P1, k.Exp_P0 }) {
+        power = __riscv_vfmul_vv_f32m4(power, r, vl);
+        y     = __riscv_vfmacc_vf_f32m4(y, c, power, vl);
+    }
+    auto q        = __riscv_vfmul_vv_f32m4(__riscv_vfmul_vv_f32m4(p, y, vl), scale, vl);
+    auto positive = __riscv_vmfgt_vf_f32m4_b8(x, 0.f, vl);
+    q             = __riscv_vfrsub_vf_f32m4_mu(positive, q, q, 1.f, vl);
+    return __riscv_vfmul_vv_f32m4(x, q, vl);
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f16f16_geluerf(const void * in, void * out, int64_t size) {
-    const float SQRT_2_d = 1.0 / std::sqrt(2.0);
-
-    volatile float ErfSMALL_P[5] = { SpeErfConstants_RVV.ErfSMALL_P0, SpeErfConstants_RVV.ErfSMALL_P1,
-                                     SpeErfConstants_RVV.ErfSMALL_P2, SpeErfConstants_RVV.ErfSMALL_P3,
-                                     SpeErfConstants_RVV.ErfSMALL_P4 };
-    volatile float ErfBIG_P[6]   = { SpeErfConstants_RVV.ErfBIG_P0, SpeErfConstants_RVV.ErfBIG_P1,
-                                     SpeErfConstants_RVV.ErfBIG_P2, SpeErfConstants_RVV.ErfBIG_P3,
-                                     SpeErfConstants_RVV.ErfBIG_P4, SpeErfConstants_RVV.ErfBIG_P5 };
-    volatile float Exp_P[7]      = { SpeErfConstants_RVV.Exp_P0, SpeErfConstants_RVV.Exp_P1, SpeErfConstants_RVV.Exp_P2,
-                                     SpeErfConstants_RVV.Exp_P3, SpeErfConstants_RVV.Exp_P4, SpeErfConstants_RVV.Exp_P5,
-                                     SpeErfConstants_RVV.Exp_P6 };
-
-    __asm__ volatile(
-        //
-        "flw                    ft0, 0(%[ErfSMALL_P])           \n\t"
-        "flw                    ft1, 4(%[ErfSMALL_P])           \n\t"
-        "flw                    ft2, 8(%[ErfSMALL_P])           \n\t"
-        "flw                    ft3, 12(%[ErfSMALL_P])          \n\t"
-        "flw                    ft4, 16(%[ErfSMALL_P])          \n\t"
-        "flw                    ft5, 0(%[ErfBIG_P])             \n\t"
-        "flw                    ft6, 4(%[ErfBIG_P])             \n\t"
-        "flw                    ft7, 8(%[ErfBIG_P])             \n\t"
-        "flw                    ft8, 12(%[ErfBIG_P])            \n\t"
-        "flw                    ft9, 16(%[ErfBIG_P])            \n\t"
-        "flw                    ft10, 20(%[ErfBIG_P])           \n\t"
-        "flw                    fs0, 0(%[Exp_P])                \n\t"
-        "flw                    fs1, 4(%[Exp_P])                \n\t"
-        "flw                    fs2, 8(%[Exp_P])                \n\t"
-        "flw                    fs3, 12(%[Exp_P])               \n\t"
-        "flw                    fs4, 16(%[Exp_P])               \n\t"
-        "flw                    fs5, 20(%[Exp_P])               \n\t"
-
-        "loop%=:                                                \n\t"
-        "vsetvli                t1, %[size], e16, m1, tu, mu    \n\t"
-        "vle16.v                v0, (%[in])                     \n\t"
-        "vfwcvt.f.f.v           v30, v0                         \n\t"
-        "vsetvli                t1, %[size], e32, m2, tu, mu    \n\t"
-        "vfmv.v.f               v16, %[ErfNegZero]              \n\t"  // ErfNegZero:v16=fs7
-        "vfmul.vf               v28, v30, %[SQRT_2_d]           \n\t"  // vec_f32_src_erf:v28
-                                                                       // fs9:SQRT_2_d
-        "vfabs.v                v14, v28                        \n\t"  // AbsValue:v14
-        "vand.vv                v28, v28, v16                   \n\t"
-        "vfmv.v.f               v16, ft1                        \n\t"  // P1
-        "vfmul.vv               v24, v14, v14                   \n\t"  // SquareValue:v24
-        "vfmv.v.f               v26, ft0                        \n\t"  // r_small   P0
-        "vfmadd.vv              v26, v24, v16                   \n\t"
-        "vfmv.v.f               v16, ft3                        \n\t"  // P3
-        "vfmv.v.f               v18, ft2                        \n\t"  // P2
-        "vfmadd.vv              v26, v24, v18                   \n\t"
-        "vfmadd.vv              v26, v24, v16                   \n\t"
-        "vfmv.v.f               v16, %[ErfSMALL_P5_Minus_One]   \n\t"  // ErfSMALL_P5_Minus_One
-        "vfmin.vf               v12, v14, %[ErfUpperAbsRange]   \n\t"  // AbsValue
-                                                                       // ErfUpperAbsRange
-                                                                       // =ft11
-        "vfmv.v.f               v18, ft4                        \n\t"  // P4
-        "vmfgt.vf               v0,  v14, %[ErfSplitBoundary]   \n\t"  // ErfSplitBoundary=fs0
-        "vfmadd.vv              v26, v24, v18                   \n\t"
-        "vfmadd.vv              v26, v24, v16                   \n\t"
-        "vfmadd.vv              v26, v14, v14                   \n\t"
-        "vfmv.v.f               v16, ft7                        \n\t"  // ErfBIG_P2
-        "vfmv.v.f               v14, ft6                        \n\t"  // ErfBIG_P1
-        "vfmv.v.f               v24, ft5                        \n\t"  // ErfBIG_P0
-        "vfmadd.vv              v24, v12, v14                   \n\t"  // 1
-        "vfmv.v.f               v14, ft8                        \n\t"  // ErfBIG_P3
-        "vfmadd.vv              v24, v12, v16                   \n\t"
-        "vfmv.v.f               v16, ft9                        \n\t"  // ErfBIG_P4
-        "vfmv.v.f               v10, %[Exp_C]                   \n\t"  // Exp_C:para_ExpC
-        "vfmadd.vv              v24, v12, v14                   \n\t"
-        "vfmv.v.f               v20, %[Exp_log2_hi]             \n\t"  // Exp_log2_hi
-        "vfmadd.vv              v24, v12, v16                   \n\t"
-        "vfmv.v.f               v14, ft10                       \n\t"  // ErfBIG_P5
-        "vfmv.v.f               v16, %[ErfBIG_P6_Minus_One]     \n\t"  // ErfBIG_P6_Minus_One
-        "vfmadd.vv              v24, v12, v14                   \n\t"
-        "li                     t2,  127                        \n\t"
-        "vfmadd.vv              v24, v12, v16                   \n\t"
-        "vfmadd.vv              v24, v12, v12                   \n\t"
-        "vfmul.vf               v24, v24, %[Const_M1]           \n\t"  // ft5=Const_M1=-1.0
-        "vfmax.vf               v24, v24, %[Exp_LowerRange]     \n\t"  // r_big:v24
-                                                                       // Exp_LowerRange=ft4
-        "vfmv.v.f               v8,  fs5                        \n\t"  // Exp_P5=Exp_P6=1.0
-        "vfmul.vf               v30, v30, %[zero_point_five]    \n\t"  // vec_f32_src
-                                                                       // fs8=0.5
-        "vfmv.v.f               v14, %[Exp_Log2Reciprocal]      \n\t"  // Exp_Log2Reciprocal
-        "vfmv.v.f               v22, %[Exp_log2_lo]             \n\t"  // Exp_log2_lo
-        "vfmadd.vv              v14, v24, v10                   \n\t"  // r:v14
-        "vfmv.v.f               v12, fs0                        \n\t"  // Exp_P0
-        "vfsub.vv               v14, v14, v10                   \n\t"
-        "vfmv.v.f               v2,  fs1                        \n\t"  // Exp_P1
-        "vmv.v.v                v4,  v14                        \n\t"
-        "vfmadd.vv              v4,  v20, v24                   \n\t"  // fx
-        "vfmv.v.f               v18, fs2                        \n\t"  // Exp_P2
-        "vmv.v.v                v10, v14                        \n\t"
-        "vfmadd.vv              v10, v22, v4                    \n\t"  // fx
-
-        "vfmv.v.f               v16, fs3                        \n\t"  // Exp_P3
-        "vfmv.v.f               v20, fs4                        \n\t"  // Exp_P4
-        "vfcvt.x.f.v            v14, v14                        \n\t"
-        "vmv.v.v                v24, v12                        \n\t"
-        "vfmadd.vv              v24, v10, v2                    \n\t"
-        "vadd.vx                v14, v14, t2                    \n\t"  // a2=127
-        "vfmadd.vv              v24, v10, v18                   \n\t"
-        "vsll.vi                v14, v14, 23                    \n\t"
-        "vfmadd.vv              v24, v10, v16                   \n\t"
-        "vfmadd.vv              v24, v10, v20                   \n\t"
-        "vfmadd.vv              v24, v10, v8                    \n\t"
-        "vfmadd.vv              v24, v10, v8                    \n\t"
-
-        "vfmul.vv               v24, v24, v14                   \n\t"
-        "vfsub.vv               v8,  v8,  v24                   \n\t"
-        "vmerge.vvm             v26, v26, v8, v0                \n\t"
-        "vor.vv                 v28, v28, v26                   \n\t"
-        "vfadd.vf               v28, v28, fs5                   \n\t"  // fa5=1.0
-        "vfmul.vv               v30, v30, v28                   \n\t"
-
-        "vsetvli                t1, %[size], e16, m1, tu, mu    \n\t"
-        "vfncvt.f.f.w           v0, v30                         \n\t"
-        "vse16.v                v0, (%[out])                    \n\t"
-        "sh1add                 %[in],  t1, %[in]               \n\t"
-        "sh1add                 %[out], t1, %[out]              \n\t"
-        "sub                    %[size], %[size], t1            \n\t"
-        "bgt                    %[size], zero,loop%=            \n\t"
-
-        : [size] "+r"(size), [in] "+r"(in), [out] "+r"(out)
-        : [SQRT_2_d] "f"(SQRT_2_d), [zero_point_five] "f"((float) 0.5f),
-          [ErfNegZero] "f"(SpeErfConstants_RVV.ErfNegZero), [ErfSMALL_P] "r"(ErfSMALL_P),
-
-          [ErfSMALL_P5_Minus_One] "f"(SpeErfConstants_RVV.ErfSMALL_P5_Minus_One),
-          [ErfSplitBoundary] "f"(SpeErfConstants_RVV.ErfSplitBoundary),
-          [ErfUpperAbsRange] "f"(SpeErfConstants_RVV.ErfUpperAbsRange), [ErfBIG_P] "r"(ErfBIG_P),
-
-          [ErfBIG_P6_Minus_One] "f"(SpeErfConstants_RVV.ErfBIG_P6_Minus_One), [Const_M1] "f"((float) -1.0f),
-          [Exp_LowerRange] "f"(SpeErfConstants_RVV.Exp_LowerRange), [Exp_C] "f"(SpeErfConstants_RVV.Exp_C),
-          [Exp_Log2Reciprocal] "f"(SpeErfConstants_RVV.Exp_Log2Reciprocal),
-          [Exp_log2_hi] "f"(SpeErfConstants_RVV.Exp_log2_hi), [Exp_log2_lo] "f"(SpeErfConstants_RVV.Exp_log2_lo),
-          [Exp_P] "r"(Exp_P),
-
-          [ErfOne] "f"(SpeErfConstants_RVV.ErfOne)
-        : "cc", "t0", "t1", "t2", "ft0", "ft1", "ft2", "ft3", "ft4", "ft5", "ft6", "ft7", "ft8", "ft9", "ft10", "fs0",
-          "fs1", "fs2", "fs3", "fs4", "fs5", "s1", "s2");
+    auto * src = static_cast<const _Float16 *>(in);
+    auto * dst = static_cast<_Float16 *>(out);
+    for (size_t vl; size > 0; size -= vl, src += vl, dst += vl) {
+        vl     = __riscv_vsetvl_e16m2(size);
+        auto x = __riscv_vfwcvt_f_f_v_f32m4(__riscv_vle16_v_f16m2(src, vl), vl);
+        __riscv_vse16_v_f16m2(dst, __riscv_vfncvt_f_f_w_f16m2(GeluErfF32(x, vl), vl), vl);
+    }
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f16f16_exp_hp(const void * in, void * out, int64_t size) {
@@ -818,12 +770,14 @@ SPINE_FORCE_INLINE void _spe_unary_f16f16_exp_hp(const void * in, void * out, in
         "sub                    t2, t2, t0                  \n\t"
         "bnez                   t2, LOOP_N%=                \n\t"
 
-        : [SRC] "+r"(in), [DST] "+r"(out)
+        : [SRC] "+&r"(in), [DST] "+&r"(out)
         : [N] "r"(size), [LowerRange] "f"(LowerRange), [UpperRange] "f"(UpperRange), [RoundingBias] "f"(RoundingBias),
           [Log2Reciprocal] "f"(Log2Reciprocal), [Log2High] "f"(Log2High), [Log2Low] "f"(Log2Low),
           [MaximumExponent] "r"(MaximumExponent), [MinimumExponent] "r"(MinimumExponent), [poly_0] "f"(poly_0),
           [poly_1] "f"(poly_1), [poly_2] "f"(poly_2), [poly_3] "f"(poly_3), [poly_4] "f"(poly_4), [poly_56] "f"(poly_56)
-        : "cc", "t2", "t0");
+        : "memory", "cc", "t2", "t0", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12",
+          "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27",
+          "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f16f16_exp_lp(const void * in, void * out, int64_t size) {
@@ -879,12 +833,14 @@ SPINE_FORCE_INLINE void _spe_unary_f16f16_exp_lp(const void * in, void * out, in
         "sub                    t2, t2, t0                  \n\t"
         "bnez                   t2, LOOP_N%=                \n\t"
 
-        : [SRC] "+r"(in), [DST] "+r"(out)
+        : [SRC] "+&r"(in), [DST] "+&r"(out)
         : [N] "r"(size), [LowerRange] "f"(LowerRange), [UpperRange] "f"(UpperRange), [RoundingBias] "f"(RoundingBias),
           [Log2Reciprocal] "f"(Log2Reciprocal), [Log2High] "f"(Log2High), [Log2Low] "f"(Log2Low),
           [MaximumExponent] "r"(MaximumExponent), [MinimumExponent] "r"(MinimumExponent), [poly_3] "f"(poly_3),
           [poly_4] "f"(poly_4), [poly_56] "f"(poly_56)
-        : "cc", "t2", "t0");
+        : "memory", "cc", "t2", "t0", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12",
+          "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27",
+          "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f16f16_sqrt(const void * in, void * out, int64_t size) {
@@ -900,9 +856,11 @@ SPINE_FORCE_INLINE void _spe_unary_f16f16_sqrt(const void * in, void * out, int6
         "sh1add                 %[DST], t1, %[DST]          \n\t"
         "sh1add                 %[SRC], t1, %[SRC]          \n\t"
         "bnez                   t2, LOOP_N%=                \n\t"
-        : [SRC] "+r"(in), [DST] "+r"(out)
+        : [SRC] "+&r"(in), [DST] "+&r"(out)
         : [N] "r"(size)
-        : "cc", "t2", "ft0", "t1", "t2");
+        : "memory", "cc", "t2", "ft0", "t1", "t2", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10",
+          "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25",
+          "v26", "v27", "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f16f16_reciprocal(const void * in, void * out, int64_t size) {
@@ -944,9 +902,11 @@ SPINE_FORCE_INLINE void _spe_unary_f16f16_reciprocal(const void * in, void * out
         "sh1add                 %[SRC], t0, %[SRC]          \n\t"
         "sub                    t2, t2, t0                  \n\t"
         "bnez                   t2, LOOP_N%=                \n\t"
-        : [SRC] "+r"(in), [DST] "+r"(out)
+        : [SRC] "+&r"(in), [DST] "+&r"(out)
         : [N] "r"(size)
-        : "cc", "t0", "t1", "t2");
+        : "memory", "cc", "t0", "t1", "t2", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11",
+          "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26",
+          "v27", "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f16f16_rsqrt(const void * in, void * out, int64_t size) {
@@ -968,9 +928,11 @@ SPINE_FORCE_INLINE void _spe_unary_f16f16_rsqrt(const void * in, void * out, int
         "sh1add                 %[DST], t1, %[DST]          \n\t"
         "sh1add                 %[SRC], t1, %[SRC]          \n\t"
         "bnez                   t2, LOOP_N%=                \n\t"
-        : [SRC] "+r"(in), [DST] "+r"(out)
+        : [SRC] "+&r"(in), [DST] "+&r"(out)
         : [N] "r"(size), [lns_nan] "f"(lns_nan)
-        : "cc", "ft0", "t1", "t2");
+        : "memory", "cc", "ft0", "t1", "t2", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11",
+          "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26",
+          "v27", "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f16f16_abs(const void * in, void * out, int64_t size) {
@@ -986,9 +948,11 @@ SPINE_FORCE_INLINE void _spe_unary_f16f16_abs(const void * in, void * out, int64
         "sh1add                 %[DST], t1, %[DST]          \n\t"
         "sh1add                 %[SRC], t1, %[SRC]          \n\t"
         "bnez                   t2, LOOP_N%=                \n\t"
-        : [SRC] "+r"(in), [DST] "+r"(out)
+        : [SRC] "+&r"(in), [DST] "+&r"(out)
         : [N] "r"(size)
-        : "cc", "t1", "t2");
+        : "memory", "cc", "t1", "t2", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12",
+          "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27",
+          "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f16f16_neg(const void * in, void * out, int64_t size) {
@@ -1004,9 +968,11 @@ SPINE_FORCE_INLINE void _spe_unary_f16f16_neg(const void * in, void * out, int64
         "sh1add                 %[DST], t1, %[DST]          \n\t"
         "sh1add                 %[SRC], t1, %[SRC]          \n\t"
         "bnez                   t2, LOOP_N%=                \n\t"
-        : [SRC] "+r"(in), [DST] "+r"(out)
+        : [SRC] "+&r"(in), [DST] "+&r"(out)
         : [N] "r"(size)
-        : "cc", "t1", "t2");
+        : "memory", "cc", "t1", "t2", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12",
+          "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27",
+          "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f16f16_log(const void * in, void * out, int64_t size) {
@@ -1086,13 +1052,15 @@ SPINE_FORCE_INLINE void _spe_unary_f16f16_log(const void * in, void * out, int64
         "sh1add             %[DST], t0, %[DST]              \n\t"
         "bnez               %[N], LOOP_K%=                  \n\t"
 
-        : [SRC] "+r"(in), [DST] "+r"(out), [N] "+r"(size)
+        : [SRC] "+&r"(in), [DST] "+&r"(out), [N] "+&r"(size)
         : [SQRTHF] "f"(SQRTHF), [fhalf] "f"(0.5f), [fone] "f"(1.0f), [fzero] "f"(0.0f), [log_p0] "f"(log_p0),
           [log_p1] "f"(log_p1), [log_p2] "f"(log_p2), [log_p3] "f"(log_p3), [log_p4] "f"(log_p4), [log_p5] "f"(log_p5),
           [log_p6] "f"(log_p6), [log_p7] "f"(log_p7), [log_p8] "f"(log_p8), [log_q1] "f"(log_q1), [log_q2] "f"(log_q2),
           [log_0x7f] "r"(log_0x7f), [min_norm_pos] "r"(min_norm_pos), [inv_mant_mask] "r"(inv_mant_mask),
           [lns_inv_inf] "r"(lns_inv_inf), [lns_nan] "r"(lns_nan)
-        : "cc", "t0", "t1");
+        : "memory", "cc", "t0", "t1", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12",
+          "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27",
+          "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f16f16_sin(const void * in, void * out, int64_t size) {
@@ -1162,12 +1130,14 @@ SPINE_FORCE_INLINE void _spe_unary_f16f16_sin(const void * in, void * out, int64
         "sh1add       %[DST], t0, %[DST]                \n\t"
         "bnez         %[N], LOOP_K%=                    \n\t"
 
-        : [SRC] "+r"(in), [DST] "+r"(out), [N] "+r"(size)
+        : [SRC] "+&r"(in), [DST] "+&r"(out), [N] "+&r"(size)
         : [sin_minus_dp1] "f"(sin_minus_dp1), [sin_minus_dp2] "f"(sin_minus_dp2), [sin_minus_dp3] "f"(sin_minus_dp3),
           [sincof_p0] "f"(sincof_p0), [sincof_p1] "f"(sincof_p1), [sincof_p2] "f"(sincof_p2),
           [coscof_p0] "f"(coscof_p0), [coscof_p1] "f"(coscof_p1), [coscof_p2] "f"(coscof_p2),
           [sin_4div_pi] "f"(sin_4div_pi), [sin_sign_mask] "r"(sin_sign_mask), [fhalf] "f"(-0.5f), [fone] "f"(1.0f)
-        : "cc", "t0", "t1");
+        : "memory", "cc", "t0", "t1", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12",
+          "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27",
+          "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f16f16_cos(const void * in, void * out, int64_t size) {
@@ -1236,12 +1206,14 @@ SPINE_FORCE_INLINE void _spe_unary_f16f16_cos(const void * in, void * out, int64
         "sh1add       %[DST], t0, %[DST]                \n\t"
         "bnez         %[N], LOOP_K%=                    \n\t"
 
-        : [SRC] "+r"(in), [DST] "+r"(out), [N] "+r"(size)
+        : [SRC] "+&r"(in), [DST] "+&r"(out), [N] "+&r"(size)
         : [cos_minus_dp1] "f"(cos_minus_dp1), [cos_minus_dp2] "f"(cos_minus_dp2), [cos_minus_dp3] "f"(cos_minus_dp3),
           [sincof_p0] "f"(sincof_p0), [sincof_p1] "f"(sincof_p1), [sincof_p2] "f"(sincof_p2),
           [coscof_p0] "f"(coscof_p0), [coscof_p1] "f"(coscof_p1), [coscof_p2] "f"(coscof_p2),
           [cos_4div_pi] "f"(cos_4div_pi), [fhalf] "f"(-0.5f), [fone] "f"(1.0f)
-        : "cc", "t0", "t1");
+        : "memory", "cc", "t0", "t1", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12",
+          "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27",
+          "v28", "v29", "v30", "v31");
 }
 
 // float
@@ -1262,9 +1234,11 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_relu(const void * in, void * out, int6
         "sub                t2, t2, t0                      \n\t"
         "bnez               t2, LOOP_N%=                    \n\t"
 
-        : [SRC] "+r"(in), [DST] "+r"(out)
+        : [SRC] "+&r"(in), [DST] "+&r"(out)
         : [N] "r"(size), [minimum] "f"(minimum)
-        : "cc", "t0", "t1", "t2");
+        : "memory", "cc", "t0", "t1", "t2", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11",
+          "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26",
+          "v27", "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f32f32_leakyrelu(const void * in, void * out, int64_t size, float min, float alpha) {
@@ -1283,9 +1257,11 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_leakyrelu(const void * in, void * out,
         "vse32.v              v0,   (%[y])                  \n\t"
         "add                  %[y], %[y],  t0               \n\t"
         "bnez                 %[n], LOOP%=                  \n\t"
-        : [n] "+r"(size), [x] "+r"(in), [y] "+r"(out)
+        : [n] "+&r"(size), [x] "+&r"(in), [y] "+&r"(out)
         : [relu_min] "f"(min), [relu_alpha] "f"(alpha)
-        : "cc", "t0");
+        : "memory", "cc", "t0", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13",
+          "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28",
+          "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f32f32_tanh(const void * in, void * out, int64_t size) {
@@ -1296,7 +1272,7 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_tanh(const void * in, void * out, int6
         "mv                     s2, %[DST]                  \n\t"
 
         ".align 4                                           \n\t"
-        "_TANH_LEN_LPST:                                    \n\t"
+        "_TANH_LEN_LPST%=:                                    \n\t"
 
         "vsetvli                t0, t3, e32, m8, tu, mu     \n\t"
 
@@ -1339,9 +1315,9 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_tanh(const void * in, void * out, int6
         "slli                   t0, t0, 2                   \n\t"
         "add                    s1, s1, t0                  \n\t"
         "add                    s2, s2, t0                  \n\t"
-        "bgtz                   t3, _TANH_LEN_LPST          \n\t"
+        "bgtz                   t3, _TANH_LEN_LPST%=          \n\t"
 
-        "_TANH_LEN_LPND:                                    \n\t"
+        "_TANH_LEN_LPND%=:                                    \n\t"
 
         :
         : [SRC] "r"(in), [DST] "r"(out), [LEN] "r"(size), [LowerRange] "f"(SpeTanhConstants_RVV.LowerRange),
@@ -1351,7 +1327,9 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_tanh(const void * in, void * out, int6
           [alpha_3] "f"(SpeTanhConstants_RVV.alpha_3), [alpha_1] "f"(SpeTanhConstants_RVV.alpha_1),
           [beta_6] "f"(SpeTanhConstants_RVV.beta_6), [beta_4] "f"(SpeTanhConstants_RVV.beta_4),
           [beta_2] "f"(SpeTanhConstants_RVV.beta_2), [beta_0] "f"(SpeTanhConstants_RVV.beta_0)
-        : "cc", "s1", "s2", "t0", "t3");
+        : "memory", "cc", "s1", "s2", "t0", "t3", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10",
+          "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25",
+          "v26", "v27", "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f32f32_sigmoid(const void * in, void * out, int64_t size) {
@@ -1400,13 +1378,15 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_sigmoid(const void * in, void * out, i
         "add                    %[y], %[y], t6              \n\t"
         "bnez                   %[n], LOOP%=                \n\t"
 
-        : [n] "+r"(size), [x] "+r"(in), [y] "+r"(out)
+        : [n] "+&r"(size), [x] "+&r"(in), [y] "+&r"(out)
         : [vmagic_bias] "f"(SpeSigmoidConstants.vmagic_bias), [vminus_log2e] "f"(SpeSigmoidConstants.vminus_log2e),
           [vln2_hi] "f"(SpeSigmoidConstants.vln2_hi), [vln2_lo] "f"(SpeSigmoidConstants.vln2_lo),
           [vc1] "f"(SpeSigmoidConstants.vc1), [vc2] "f"(SpeSigmoidConstants.vc2), [vc3] "f"(SpeSigmoidConstants.vc3),
           [vc4] "f"(SpeSigmoidConstants.vc4), [vc5] "f"(SpeSigmoidConstants.vc5), [vone] "f"(SpeSigmoidConstants.vone),
           [vdenorm_cutoff] "f"(SpeSigmoidConstants.vdenorm_cutoff)
-        : "cc", "t2", "t1", "t6");
+        : "memory", "cc", "t2", "t1", "t6", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11",
+          "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26",
+          "v27", "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f32f32_clip(void * in, void * out, int64_t size, float min, float max) {
@@ -1426,9 +1406,11 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_clip(void * in, void * out, int64_t si
         "sub                    t1, t1, t0                  \n\t"
         "bnez                   t1, LOOP_N%=                \n\t"
 
-        : [SRC] "+r"(in), [DST] "+r"(out)
+        : [SRC] "+&r"(in), [DST] "+&r"(out)
         : [N] "r"(size), [minimum] "f"(min), [maximum] "f"(max)
-        : "cc", "t0", "t1");
+        : "memory", "cc", "t0", "t1", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12",
+          "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27",
+          "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f32f32_hardsigmoid(const float * in,
@@ -1496,14 +1478,16 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_swish(const void * in, void * out, int
         "add                    %[y], %[y], t6              \n\t"
         "bnez                   %[n], LOOP%=                \n\t"
 
-        : [n] "+r"(size), [x] "+r"(in), [y] "+r"(out)
+        : [n] "+&r"(size), [x] "+&r"(in), [y] "+&r"(out)
         : [alpha] "f"(alpha), [vmagic_bias] "f"(SpeSigmoidConstants.vmagic_bias),
           [vminus_log2e] "f"(SpeSigmoidConstants.vminus_log2e), [vln2_hi] "f"(SpeSigmoidConstants.vln2_hi),
           [vln2_lo] "f"(SpeSigmoidConstants.vln2_lo), [vc1] "f"(SpeSigmoidConstants.vc1),
           [vc2] "f"(SpeSigmoidConstants.vc2), [vc3] "f"(SpeSigmoidConstants.vc3), [vc4] "f"(SpeSigmoidConstants.vc4),
           [vc5] "f"(SpeSigmoidConstants.vc5), [vone] "f"(SpeSigmoidConstants.vone),
           [vdenorm_cutoff] "f"(SpeSigmoidConstants.vdenorm_cutoff)
-        : "cc", "t2", "t1", "t6");
+        : "memory", "cc", "t2", "t1", "t6", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11",
+          "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26",
+          "v27", "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f32f32_quickgelu(const void * in, void * out, int64_t size) {
@@ -1592,13 +1576,15 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_elu(const void * in, void * out, int64
         "sh2add                 %[SRC], t0, %[SRC]          \n\t"
         "bnez                   t2, LOOP_N%=                \n\t"
 
-        : [SRC] "+r"(in), [DST] "+r"(out)
+        : [SRC] "+&r"(in), [DST] "+&r"(out)
         : [N] "r"(size), [LowerRange] "f"(LowerRange), [UpperRange] "f"(UpperRange), [RoundingBias] "f"(RoundingBias),
           [Log2Reciprocal] "f"(Log2Reciprocal), [Log2High] "f"(Log2High), [Log2Low] "f"(Log2Low),
           [MaximumExponent] "r"(MaximumExponent), [MinimumExponent] "r"(MinimumExponent), [poly_0] "f"(poly_0),
           [poly_1] "f"(poly_1), [poly_2] "f"(poly_2), [poly_3] "f"(poly_3), [poly_4] "f"(poly_4),
           [poly_56] "f"(poly_56), [alpha] "f"(alpha)
-        : "cc", "t2", "t0");
+        : "memory", "cc", "t2", "t0", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12",
+          "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27",
+          "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f32f32_selu(const void * in, void * out, int64_t size, float alpha, float gamma) {
@@ -1666,13 +1652,15 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_selu(const void * in, void * out, int6
         "sh2add                 %[SRC], t0, %[SRC]          \n\t"
         "bnez                   t2, LOOP_N%=                \n\t"
 
-        : [SRC] "+r"(in), [DST] "+r"(out)
+        : [SRC] "+&r"(in), [DST] "+&r"(out)
         : [N] "r"(size), [LowerRange] "f"(LowerRange), [UpperRange] "f"(UpperRange), [RoundingBias] "f"(RoundingBias),
           [Log2Reciprocal] "f"(Log2Reciprocal), [Log2High] "f"(Log2High), [Log2Low] "f"(Log2Low),
           [MaximumExponent] "r"(MaximumExponent), [MinimumExponent] "r"(MinimumExponent), [poly_0] "f"(poly_0),
           [poly_1] "f"(poly_1), [poly_2] "f"(poly_2), [poly_3] "f"(poly_3), [poly_4] "f"(poly_4),
           [poly_56] "f"(poly_56), [alpha_gamma] "f"(alpha_gamma), [gamma] "f"(gamma)
-        : "cc", "t2", "t0");
+        : "memory", "cc", "t2", "t0", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12",
+          "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27",
+          "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f32f32_gelutanh(const float * in, float * out, int64_t size) {
@@ -1762,98 +1750,10 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_gelutanh(const float * in, float * out
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f32f32_geluerf(const float * in, float * out, int64_t size) {
-    const float SQRT_2_d = 1.0 / std::sqrt(2.0);
-
     for (size_t vl; size > 0; size -= vl, in += vl, out += vl) {
-        vl                           = __riscv_vsetvl_e32m4(size);
-        vfloat32m4_t vec_f32_src     = __riscv_vle32_v_f32m4(in, vl);
-        vfloat32m4_t vec_f32_src_erf = __riscv_vfmul_vf_f32m4(vec_f32_src, SQRT_2_d, vl);
-        vec_f32_src                  = __riscv_vfmul_vf_f32m4(vec_f32_src, 0.5, vl);
-        vfloat32m4_t fNegZero        = __riscv_vfmv_v_f_f32m4(SpeErfConstants_RVV.ErfNegZero, vl);
-
-        // float to int
-        vint32m4_t   dNegZero    = __riscv_vreinterpret_v_f32m4_i32m4(fNegZero);
-        vint32m4_t   vec_i32_src = __riscv_vreinterpret_v_f32m4_i32m4(vec_f32_src_erf);
-        vint32m4_t   SignMask    = __riscv_vand_vv_i32m4(vec_i32_src, dNegZero, vl);
-        vfloat32m4_t AbsValue    = __riscv_vfabs_v_f32m4(vec_f32_src_erf, vl);
-        vfloat32m4_t SquareValue = __riscv_vfmul_vv_f32m4(AbsValue, AbsValue, vl);
-        vfloat32m4_t r_small     = __riscv_vfmv_v_f_f32m4(SpeErfConstants_RVV.ErfSMALL_P0, vl);
-        vfloat32m4_t para        = __riscv_vfmv_v_f_f32m4(SpeErfConstants_RVV.ErfSMALL_P1, vl);
-        r_small                  = __riscv_vfmadd_vv_f32m4(r_small, SquareValue, para, vl);
-        para                     = __riscv_vfmv_v_f_f32m4(SpeErfConstants_RVV.ErfSMALL_P2, vl);
-        r_small                  = __riscv_vfmadd_vv_f32m4(r_small, SquareValue, para, vl);
-        para                     = __riscv_vfmv_v_f_f32m4(SpeErfConstants_RVV.ErfSMALL_P3, vl);
-        r_small                  = __riscv_vfmadd_vv_f32m4(r_small, SquareValue, para, vl);
-        para                     = __riscv_vfmv_v_f_f32m4(SpeErfConstants_RVV.ErfSMALL_P4, vl);
-        r_small                  = __riscv_vfmadd_vv_f32m4(r_small, SquareValue, para, vl);
-        para                     = __riscv_vfmv_v_f_f32m4(SpeErfConstants_RVV.ErfSMALL_P5_Minus_One, vl);
-        r_small                  = __riscv_vfmadd_vv_f32m4(r_small, SquareValue, para, vl);
-        r_small                  = __riscv_vfmadd_vv_f32m4(r_small, AbsValue, AbsValue, vl);
-        vbool8_t split_mask      = __riscv_vmfgt_vf_f32m4_b8(AbsValue, SpeErfConstants_RVV.ErfSplitBoundary, vl);
-        AbsValue                 = __riscv_vfmin_vf_f32m4(AbsValue, SpeErfConstants_RVV.ErfUpperAbsRange, vl);
-        vfloat32m4_t r_big       = __riscv_vfmv_v_f_f32m4(SpeErfConstants_RVV.ErfBIG_P0, vl);
-        para                     = __riscv_vfmv_v_f_f32m4(SpeErfConstants_RVV.ErfBIG_P1, vl);
-        r_big                    = __riscv_vfmadd_vv_f32m4(r_big, AbsValue, para, vl);
-        para                     = __riscv_vfmv_v_f_f32m4(SpeErfConstants_RVV.ErfBIG_P2, vl);
-        r_big                    = __riscv_vfmadd_vv_f32m4(r_big, AbsValue, para, vl);
-        para                     = __riscv_vfmv_v_f_f32m4(SpeErfConstants_RVV.ErfBIG_P3, vl);
-        r_big                    = __riscv_vfmadd_vv_f32m4(r_big, AbsValue, para, vl);
-        para                     = __riscv_vfmv_v_f_f32m4(SpeErfConstants_RVV.ErfBIG_P4, vl);
-        r_big                    = __riscv_vfmadd_vv_f32m4(r_big, AbsValue, para, vl);
-        para                     = __riscv_vfmv_v_f_f32m4(SpeErfConstants_RVV.ErfBIG_P5, vl);
-        r_big                    = __riscv_vfmadd_vv_f32m4(r_big, AbsValue, para, vl);
-        para                     = __riscv_vfmv_v_f_f32m4(SpeErfConstants_RVV.ErfBIG_P6_Minus_One, vl);
-        r_big                    = __riscv_vfmadd_vv_f32m4(r_big, AbsValue, para, vl);
-        r_big                    = __riscv_vfmadd_vv_f32m4(r_big, AbsValue, AbsValue, vl);
-
-        // 1.0 - exp(-r_big), no need to do min()
-        float_t      Const_M1  = -1.0f;
-        vfloat32m4_t NEG_r_big = __riscv_vfmul_vf_f32m4(r_big, Const_M1, vl);
-        r_big                  = __riscv_vfmax_vf_f32m4(NEG_r_big, SpeErfConstants_RVV.Exp_LowerRange, vl);
-        vfloat32m4_t para_ExpC = __riscv_vfmv_v_f_f32m4(SpeErfConstants_RVV.Exp_C, vl);
-        vfloat32m4_t r         = __riscv_vfmv_v_f_f32m4(SpeErfConstants_RVV.Exp_Log2Reciprocal, vl);
-        r                      = __riscv_vfmadd_vv_f32m4(r, r_big, para_ExpC, vl);
-        r                      = __riscv_vfsub_vv_f32m4(r, para_ExpC, vl);
-        para                   = __riscv_vfmv_v_f_f32m4(SpeErfConstants_RVV.Exp_log2_hi, vl);
-        vfloat32m4_t fx        = __riscv_vfmadd_vv_f32m4(r, para, r_big, vl);
-        para                   = __riscv_vfmv_v_f_f32m4(SpeErfConstants_RVV.Exp_log2_lo, vl);
-        fx                     = __riscv_vfmadd_vv_f32m4(r, para, fx, vl);
-
-        // y = exp(fx)
-        vfloat32m4_t y = __riscv_vfmv_v_f_f32m4(SpeErfConstants_RVV.Exp_P0, vl);
-        para           = __riscv_vfmv_v_f_f32m4(SpeErfConstants_RVV.Exp_P1, vl);
-        y              = __riscv_vfmadd_vv_f32m4(y, fx, para, vl);
-        para           = __riscv_vfmv_v_f_f32m4(SpeErfConstants_RVV.Exp_P2, vl);
-        y              = __riscv_vfmadd_vv_f32m4(y, fx, para, vl);
-        para           = __riscv_vfmv_v_f_f32m4(SpeErfConstants_RVV.Exp_P3, vl);
-        y              = __riscv_vfmadd_vv_f32m4(y, fx, para, vl);
-        para           = __riscv_vfmv_v_f_f32m4(SpeErfConstants_RVV.Exp_P4, vl);
-        y              = __riscv_vfmadd_vv_f32m4(y, fx, para, vl);
-        para           = __riscv_vfmv_v_f_f32m4(SpeErfConstants_RVV.Exp_P5, vl);
-        y              = __riscv_vfmadd_vv_f32m4(y, fx, para, vl);
-        para           = __riscv_vfmv_v_f_f32m4(SpeErfConstants_RVV.Exp_P6, vl);
-        y              = __riscv_vfmadd_vv_f32m4(y, fx, para, vl);
-
-        // 1.0 - exp(fx) * 2^INT(r)
-        vint32m4_t emm0         = __riscv_vfcvt_x_f_v_i32m4(r, vl);
-        size_t     const_127    = 127;
-        emm0                    = __riscv_vadd_vx_i32m4(emm0, const_127, vl);
-        size_t const_23         = 23;
-        emm0                    = __riscv_vsll_vx_i32m4(emm0, const_23, vl);
-        vfloat32m4_t r_PowerOf2 = __riscv_vreinterpret_v_i32m4_f32m4(emm0);
-        y                       = __riscv_vfmul_vv_f32m4(y, r_PowerOf2, vl);
-        para                    = __riscv_vfmv_v_f_f32m4(SpeErfConstants_RVV.ErfOne, vl);
-        y                       = __riscv_vfsub_vv_f32m4(para, y, vl);
-
-        // merge r_small and r_big
-        y                  = __riscv_vmerge_vvm_f32m4(r_small, y, split_mask, vl);
-        vint32m4_t int32_y = __riscv_vreinterpret_v_f32m4_i32m4(y);
-        int32_y            = __riscv_vor_vv_i32m4(int32_y, SignMask, vl);
-        y                  = __riscv_vreinterpret_v_i32m4_f32m4(int32_y);
-
-        y           = __riscv_vfadd_vf_f32m4(y, 1.0, vl);
-        vec_f32_src = __riscv_vfmul_vv_f32m4(vec_f32_src, y, vl);
-        __riscv_vse32_v_f32m4(out, vec_f32_src, vl);
+        vl     = __riscv_vsetvl_e32m4(size);
+        auto x = __riscv_vle32_v_f32m4(in, vl);
+        __riscv_vse32_v_f32m4(out, GeluErfF32(x, vl), vl);
     }
 }
 
@@ -1913,12 +1813,14 @@ SPINE_FORCE_INLINE void _spe_unary_f16f32_exp_hp(const void * in, void * out, in
         "sh1add                 %[SRC], t0, %[SRC]          \n\t"
         "bnez                   t2, LOOP_N%=                \n\t"
 
-        : [SRC] "+r"(in), [DST] "+r"(out)
+        : [SRC] "+&r"(in), [DST] "+&r"(out)
         : [N] "r"(size), [LowerRange] "f"(LowerRange), [UpperRange] "f"(UpperRange), [RoundingBias] "f"(RoundingBias),
           [Log2Reciprocal] "f"(Log2Reciprocal), [Log2High] "f"(Log2High), [Log2Low] "f"(Log2Low),
           [MaximumExponent] "r"(MaximumExponent), [MinimumExponent] "r"(MinimumExponent), [poly_0] "f"(poly_0),
           [poly_1] "f"(poly_1), [poly_2] "f"(poly_2), [poly_3] "f"(poly_3), [poly_4] "f"(poly_4), [poly_56] "f"(poly_56)
-        : "cc", "t2", "t0");
+        : "memory", "cc", "t2", "t0", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12",
+          "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27",
+          "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f16f32_exp_lp(const void * in, void * out, int64_t size) {
@@ -1968,12 +1870,14 @@ SPINE_FORCE_INLINE void _spe_unary_f16f32_exp_lp(const void * in, void * out, in
         "sh1add                 %[SRC], t0, %[SRC]          \n\t"
         "bnez                   t2, LOOP_N%=                \n\t"
 
-        : [SRC] "+r"(in), [DST] "+r"(out)
+        : [SRC] "+&r"(in), [DST] "+&r"(out)
         : [N] "r"(size), [LowerRange] "f"(LowerRange), [UpperRange] "f"(UpperRange), [RoundingBias] "f"(RoundingBias),
           [Log2Reciprocal] "f"(Log2Reciprocal), [Log2High] "f"(Log2High), [Log2Low] "f"(Log2Low),
           [MaximumExponent] "r"(MaximumExponent), [MinimumExponent] "r"(MinimumExponent), [poly_3] "f"(poly_3),
           [poly_4] "f"(poly_4), [poly_56] "f"(poly_56)
-        : "cc", "t2", "t0");
+        : "memory", "cc", "t2", "t0", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12",
+          "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27",
+          "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f32f32_exp_hp(const void * in, void * out, int64_t size) {
@@ -2030,12 +1934,14 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_exp_hp(const void * in, void * out, in
         "sh2add                 %[SRC], t0, %[SRC]          \n\t"
         "bnez                   t2, LOOP_N%=                \n\t"
 
-        : [SRC] "+r"(in), [DST] "+r"(out)
+        : [SRC] "+&r"(in), [DST] "+&r"(out)
         : [N] "r"(size), [LowerRange] "f"(LowerRange), [UpperRange] "f"(UpperRange), [RoundingBias] "f"(RoundingBias),
           [Log2Reciprocal] "f"(Log2Reciprocal), [Log2High] "f"(Log2High), [Log2Low] "f"(Log2Low),
           [MaximumExponent] "r"(MaximumExponent), [MinimumExponent] "r"(MinimumExponent), [poly_0] "f"(poly_0),
           [poly_1] "f"(poly_1), [poly_2] "f"(poly_2), [poly_3] "f"(poly_3), [poly_4] "f"(poly_4), [poly_56] "f"(poly_56)
-        : "cc", "t2", "t0");
+        : "memory", "cc", "t2", "t0", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12",
+          "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27",
+          "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f32f32_exp_lp(const void * in, void * out, int64_t size) {
@@ -2083,12 +1989,14 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_exp_lp(const void * in, void * out, in
         "sh2add                 %[SRC], t0, %[SRC]          \n\t"
         "bnez                   t2, LOOP_N%=                \n\t"
 
-        : [SRC] "+r"(in), [DST] "+r"(out)
+        : [SRC] "+&r"(in), [DST] "+&r"(out)
         : [N] "r"(size), [LowerRange] "f"(LowerRange), [UpperRange] "f"(UpperRange), [RoundingBias] "f"(RoundingBias),
           [Log2Reciprocal] "f"(Log2Reciprocal), [Log2High] "f"(Log2High), [Log2Low] "f"(Log2Low),
           [MaximumExponent] "r"(MaximumExponent), [MinimumExponent] "r"(MinimumExponent), [poly_3] "f"(poly_3),
           [poly_4] "f"(poly_4), [poly_56] "f"(poly_56)
-        : "cc", "t2", "t0");
+        : "memory", "cc", "t2", "t0", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12",
+          "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27",
+          "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f32f32_sqrt(const void * in, void * out, int64_t size) {
@@ -2104,9 +2012,11 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_sqrt(const void * in, void * out, int6
         "sh2add                 %[DST], t1, %[DST]          \n\t"
         "sh2add                 %[SRC], t1, %[SRC]          \n\t"
         "bnez                   t2, LOOP_N%=                \n\t"
-        : [SRC] "+r"(in), [DST] "+r"(out)
+        : [SRC] "+&r"(in), [DST] "+&r"(out)
         : [N] "r"(size)
-        : "cc", "t2", "ft0", "t1", "t2");
+        : "memory", "cc", "t2", "ft0", "t1", "t2", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10",
+          "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25",
+          "v26", "v27", "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f32f32_reciprocal(const void * in, void * out, int64_t size) {
@@ -2140,9 +2050,11 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_reciprocal(const void * in, void * out
         "sh2add                 %[DST], t0, %[DST]          \n\t"
         "sh2add                 %[SRC], t0, %[SRC]          \n\t"
         "bnez                   t2, LOOP_N%=                \n\t"
-        : [SRC] "+r"(in), [DST] "+r"(out)
+        : [SRC] "+&r"(in), [DST] "+&r"(out)
         : [N] "r"(size)
-        : "cc", "t0", "t1", "t2");
+        : "memory", "cc", "t0", "t1", "t2", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11",
+          "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26",
+          "v27", "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f32f32_rsqrt(const void * in, void * out, int64_t size) {
@@ -2164,9 +2076,11 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_rsqrt(const void * in, void * out, int
         "sh2add                 %[DST], t1, %[DST]          \n\t"
         "sh2add                 %[SRC], t1, %[SRC]          \n\t"
         "bnez                   t2, LOOP_N%=                \n\t"
-        : [SRC] "+r"(in), [DST] "+r"(out)
+        : [SRC] "+&r"(in), [DST] "+&r"(out)
         : [N] "r"(size), [lns_nan] "f"(lns_nan)
-        : "cc", "ft0", "t1", "t2");
+        : "memory", "cc", "ft0", "t1", "t2", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11",
+          "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26",
+          "v27", "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f32f32_abs(const void * in, void * out, int64_t size) {
@@ -2182,9 +2096,11 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_abs(const void * in, void * out, int64
         "sh2add                 %[DST], t1, %[DST]          \n\t"
         "sh2add                 %[SRC], t1, %[SRC]          \n\t"
         "bnez                   t2, LOOP_N%=                \n\t"
-        : [SRC] "+r"(in), [DST] "+r"(out)
+        : [SRC] "+&r"(in), [DST] "+&r"(out)
         : [N] "r"(size)
-        : "cc", "t1", "t2");
+        : "memory", "cc", "t1", "t2", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12",
+          "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27",
+          "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f32f32_neg(const void * in, void * out, int64_t size) {
@@ -2200,9 +2116,11 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_neg(const void * in, void * out, int64
         "sh2add                 %[DST], t1, %[DST]          \n\t"
         "sh2add                 %[SRC], t1, %[SRC]          \n\t"
         "bnez                   t2, LOOP_N%=                \n\t"
-        : [SRC] "+r"(in), [DST] "+r"(out)
+        : [SRC] "+&r"(in), [DST] "+&r"(out)
         : [N] "r"(size)
-        : "cc", "t1", "t2");
+        : "memory", "cc", "t1", "t2", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12",
+          "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27",
+          "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f32f32_log(const void * in, void * out, int64_t size) {
@@ -2277,13 +2195,15 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_log(const void * in, void * out, int64
         "sh2add             %[DST], t0, %[DST]              \n\t"
         "bnez               %[N], LOOP_K%=                  \n\t"
 
-        : [SRC] "+r"(in), [DST] "+r"(out), [N] "+r"(size)
+        : [SRC] "+&r"(in), [DST] "+&r"(out), [N] "+&r"(size)
         : [SQRTHF] "f"(SQRTHF), [fhalf] "f"(0.5f), [fone] "f"(1.0f), [fzero] "f"(0.0f), [log_p0] "f"(log_p0),
           [log_p1] "f"(log_p1), [log_p2] "f"(log_p2), [log_p3] "f"(log_p3), [log_p4] "f"(log_p4), [log_p5] "f"(log_p5),
           [log_p6] "f"(log_p6), [log_p7] "f"(log_p7), [log_p8] "f"(log_p8), [log_q1] "f"(log_q1), [log_q2] "f"(log_q2),
           [log_0x7f] "r"(log_0x7f), [min_norm_pos] "r"(min_norm_pos), [inv_mant_mask] "r"(inv_mant_mask),
           [lns_inv_inf] "r"(lns_inv_inf), [lns_nan] "r"(lns_nan)
-        : "cc", "t0");
+        : "memory", "cc", "t0", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13",
+          "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28",
+          "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f32f32_sin(const void * in, void * out, int64_t size) {
@@ -2349,12 +2269,14 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_sin(const void * in, void * out, int64
         "sh2add       %[DST], t0, %[DST]                \n\t"
         "bnez         %[N], LOOP_K%=                    \n\t"
 
-        : [SRC] "+r"(in), [DST] "+r"(out), [N] "+r"(size)
+        : [SRC] "+&r"(in), [DST] "+&r"(out), [N] "+&r"(size)
         : [sin_minus_dp1] "f"(sin_minus_dp1), [sin_minus_dp2] "f"(sin_minus_dp2), [sin_minus_dp3] "f"(sin_minus_dp3),
           [sincof_p0] "f"(sincof_p0), [sincof_p1] "f"(sincof_p1), [sincof_p2] "f"(sincof_p2),
           [coscof_p0] "f"(coscof_p0), [coscof_p1] "f"(coscof_p1), [coscof_p2] "f"(coscof_p2),
           [sin_4div_pi] "f"(sin_4div_pi), [sin_sign_mask] "r"(sin_sign_mask), [fhalf] "f"(-0.5f), [fone] "f"(1.0f)
-        : "cc", "t0");
+        : "memory", "cc", "t0", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13",
+          "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28",
+          "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_unary_f32f32_cos(const void * in, void * out, int64_t size) {
@@ -2419,12 +2341,14 @@ SPINE_FORCE_INLINE void _spe_unary_f32f32_cos(const void * in, void * out, int64
         "sh2add       %[DST], t0, %[DST]                \n\t"
         "bnez         %[N], LOOP_K%=                    \n\t"
 
-        : [SRC] "+r"(in), [DST] "+r"(out), [N] "+r"(size)
+        : [SRC] "+&r"(in), [DST] "+&r"(out), [N] "+&r"(size)
         : [cos_minus_dp1] "f"(cos_minus_dp1), [cos_minus_dp2] "f"(cos_minus_dp2), [cos_minus_dp3] "f"(cos_minus_dp3),
           [sincof_p0] "f"(sincof_p0), [sincof_p1] "f"(sincof_p1), [sincof_p2] "f"(sincof_p2),
           [coscof_p0] "f"(coscof_p0), [coscof_p1] "f"(coscof_p1), [coscof_p2] "f"(coscof_p2),
           [cos_4div_pi] "f"(cos_4div_pi), [fhalf] "f"(-0.5f), [fone] "f"(1.0f)
-        : "cc", "t0");
+        : "memory", "cc", "t0", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13",
+          "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28",
+          "v29", "v30", "v31");
 }
 
-}  // namespace mlir::speir::spekernel::rvv
+}  // namespace mlir::speir::spekernel::rvv::pointwise_detail
