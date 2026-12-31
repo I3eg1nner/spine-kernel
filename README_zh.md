@@ -31,14 +31,14 @@
 - **内核分派**　工厂函数根据目标核、数据类型和操作选择内核。选择条件不变时，可复用返回的函数。
 - **算子融合**　部分 INT8 矩阵乘内核可在写回结果前完成补偿、加偏置、缩放和裁剪。
 
-[算子索引](doc/operators/INDEX.md#专题导航)收录了 **79 个内核名**。下表按公共工厂的候选后端计数，同一内核可计入多个后端。
+[算子索引](doc/operators/INDEX.md#专题导航)收录了 **71 个内核名**。下表按索引中的工厂候选或直调后端计数，同一内核可计入多个后端。
 
 | 后端 | 内核名数 | 算子示例 |
 | :--- | ---: | :--- |
-| **Scalar** | 77 | [逐元素加法](doc/operators/pointwise.md#spe_binary) |
-| **RVV** | 52 | [按行求最大值](doc/operators/reduce.md#spe_reduce_max_nc) |
-| **IME1** | 3 | [量化矩阵乘](doc/operators/matrix.md#spe_mmt4d_quantize) |
-| **IME2** | 26 | [分块打包](doc/operators/pack.md#spe_pack_v2) |
+| **Scalar** | 70 | [逐元素加法](doc/operators/pointwise.md#spe_binary_2d) |
+| **RVV** | 46 | [按行求最大值](doc/operators/reduce.md#spe_reduce_max_nc) |
+| **IME1** | 4 | [量化矩阵乘](doc/operators/matrix.md#spe_mmt4d_quantize) |
+| **IME2** | 25 | [分块打包](doc/operators/pack.md#spe_pack_v2) |
 
 ## 快速开始
 
@@ -86,7 +86,7 @@ cmake --install build/host
 
 ### 运行第一个内核
 
-将以下程序保存为 `build/host/add.cc`。它通过工厂函数查找 FP32 加法内核，对两个向量逐元素相加，并检查每个输出值。
+将以下程序保存为 `build/host/add.cc`。它直接调用标量 FP32 加法内核，对两个向量逐元素相加，并检查每个输出值。
 
 ```cpp
 #include <spe_kernel_cxx_helper.h>
@@ -95,10 +95,8 @@ cmake --install build/host
 int main() {
     using namespace mlir::speir::spekernel;
     float a[] = {1, 2, 3, 4}, b[] = {4, 3, 2, 1}, y[4]{};
-    auto add = get_spe_binary_function(0, typeid(float), typeid(float),
-                                       typeid(float), spe_binary_op::ADD, false);
-    if (!add) return 1;
-    add(a, 0, sizeof(float), b, 0, sizeof(float), y, 0, sizeof(float), 4, 4, 4);
+    scalar::spe_binary_2d<float, float, float, spe_binary_op::ADD>(
+        a, 0, sizeof(a), b, 0, sizeof(b), y, 0, sizeof(y), 1, 4, 1, 4);
     for (float v : y) if (v != 5) return 2;
     std::printf("[%g, %g, %g, %g]\n", y[0], y[1], y[2], y[3]);
     return 0;
@@ -124,7 +122,7 @@ c++ -std=c++17 -O2 -Ibuild/host/install/include build/host/add.cc \
 
 ## 查找算子
 
-`spine-kernel` [0.5.0](VERSION_NUMBER) 的算子索引按 9 个专题收录了 79 个内核名，并提供 13 个完整的 C++17 示例。
+`spine-kernel` [0.5.0](VERSION_NUMBER) 的算子索引按 9 个专题收录了 71 个内核名，并提供 13 个完整的 C++17 示例。
 
 [算子索引](doc/operators/INDEX.md#专题导航) · [常用需求](doc/operators/INDEX.md#常用需求) · [完整示例](doc/operators/INDEX.md#完整示例) · [调用约定](doc/operators/INDEX.md#调用约定)
 
@@ -189,7 +187,7 @@ TOOLCHAIN="$PWD/cmake/linux_riscv64.clang.toolchain.cmake"
 
 #### 启用单元测试与基准测试
 
-如只需静态库，可直接[构建并安装 RV64 库](#构建并安装-rv64-库)。两个选项默认均为 `OFF`，都要求 RVV 指令探测通过。
+如只需静态库，可直接[构建并安装 RV64 库](#构建并安装-rv64-库)。两个选项默认均为 `OFF`，基准测试要求 RVV。主机启用 `SPINE_KERNEL_BUILD_TEST=ON` 可运行构建目录中的 `tests/spine_test` 验证标量实现。
 
 > **提示 · 一次配置即可**
 >
@@ -295,9 +293,9 @@ bench_filter='^bench_reduce_max_nc<RvvBackend, float>/c:64/n:128/'
   - `SPINE_KERNEL_ENABLE_RVV=ON`
   - `SPINE_KERNEL_ENABLE_IME1=ON`
   - `SPINE_KERNEL_ENABLE_IME2=ON`
-- **动态库**　默认生成静态库，开启后生成动态库。<br>
+- **动态库**　默认生成静态库。二维接口移除了旧的逐元素和归一化工厂。使用动态库的程序需按新接口重新编译并链接到 `libspekernel.so.2`。<br>
   `SPINE_KERNEL_BUILD_SHARED_LIB=OFF`
-- **单元测试**　启用后，RVV 探测通过时会添加 [GoogleTest 测试目标](#单元测试googletest)。<br>
+- **单元测试**　[GoogleTest 测试目标](#单元测试googletest) 在主机上包含标量用例，在支持的 RISC-V 构建上额外包含后端用例。<br>
   `SPINE_KERNEL_BUILD_TEST=OFF`
 - **基准测试**　启用后，RVV 探测通过时会添加[基准测试目标](#基准测试google-benchmark)。需要 Google Benchmark 和 RV64 版 Spine Runtime SDK。<br>
   `SPINE_KERNEL_BUILD_BENCHMARKS=OFF`
@@ -374,13 +372,13 @@ IME1 重量化路径可根据右矩阵和元数据的面板间距，在一次调
 <details>
 <summary><strong>RVV · Sigmoid 与 Swish 的数值行为</strong></summary>
 
-RVV Sigmoid 和 Swish 要求输入和输出连续存储。FP16 和 FP32 内核计算指数函数时均采用区间缩减，并对倒数估计值做两次残差修正。两个 ln2 缩减项使用相同的整数因子。
+RVV Sigmoid 和 Swish 要求输入和输出各自行内连续。FP16 和 FP32 内核计算指数函数时均采用区间缩减，并对倒数估计值做两次残差修正。两个 ln2 缩减项使用相同的整数因子。
 
-Swish 先将 FP16 输入提升到 FP32，再以 FP32 计算 `alpha*x`。QuickGelu（`GeluErf` 设置 `precision_mode=1` 或传入空配置指针）沿用这条路径，取 `alpha=1.702f`。
+Swish 先将 FP16 输入提升到 FP32，再以 FP32 计算 `alpha*x`。QuickGelu（`GeluErf` 设置 `precision_mode=1`）沿用这条路径，取 `alpha=1.702f`。传入空配置指针时计算标准 GELU。
 
 以 `x*sigmoid(RN_f32(alpha*x))` 为参考时，先将乘积舍入到 FP32，再计算 Sigmoid。以 `x*sigmoid(alpha*x)` 为参考时，测得的误差还包括这一步舍入带来的影响。
 
-仓库中未附原始 K3 测试的样本清单。在 QEMU 9.0.50 中，VLEN256 和 VLEN1024 两种配置均复现了历史记录中的最大误差。测试采用就近舍入、中点取偶。两组 QuickGelu 对比均取 `x = i / 4096`，其中 `i` 遍历 `-43318` 至 `43318` 的全部整数，含两端。
+下表保留原一维实现的历史结果。仓库中未附原始 K3 测试的样本清单。在 QEMU 9.0.50 中，VLEN256 和 VLEN1024 两种配置均复现了历史记录中的最大误差。测试采用就近舍入、中点取偶。两组 QuickGelu 对比均取 `x = i / 4096`，其中 `i` 遍历 `-43318` 至 `43318` 的全部整数，含两端。
 
 | 算子与 QEMU 测试条件 | 实测最大误差 |
 | :--- | ---: |

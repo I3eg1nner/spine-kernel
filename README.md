@@ -36,16 +36,16 @@ kernels on processors with RISC-V Vector (RVV), SpacemiT IME1 or IME2.
 - **Fused operations.** Some INT8 matrix kernels apply compensation, bias,
   scaling and clipping before writing the result.
 
-The [operator index](doc/operators/INDEX.md#专题导航) lists **79 kernel names**.
-The counts below include each kernel for which a public factory lists the
-backend as a candidate. A kernel can appear in more than one row.
+The [operator index](doc/operators/INDEX.md#专题导航) lists **71 kernel names**.
+The counts below include each kernel for which the index lists a factory candidate
+or a direct backend entry. A kernel can appear in more than one row.
 
 | Backend | Kernel names | Example operation |
 | :--- | ---: | :--- |
-| **Scalar** | 77 | [Elementwise addition](doc/operators/pointwise.md#spe_binary) |
-| **RVV** | 52 | [Row maximum](doc/operators/reduce.md#spe_reduce_max_nc) |
-| **IME1** | 3 | [Quantized matrix multiplication](doc/operators/matrix.md#spe_mmt4d_quantize) |
-| **IME2** | 26 | [Tile packing](doc/operators/pack.md#spe_pack_v2) |
+| **Scalar** | 70 | [Elementwise addition](doc/operators/pointwise.md#spe_binary_2d) |
+| **RVV** | 46 | [Row maximum](doc/operators/reduce.md#spe_reduce_max_nc) |
+| **IME1** | 4 | [Quantized matrix multiplication](doc/operators/matrix.md#spe_mmt4d_quantize) |
+| **IME2** | 25 | [Tile packing](doc/operators/pack.md#spe_pack_v2) |
 
 ## Quickstart
 
@@ -100,7 +100,7 @@ cmake --install build/host
 
 ### Run your first kernel
 
-Save this program as `build/host/add.cc`. It looks up FP32 addition, adds two
+Save this program as `build/host/add.cc`. It calls the scalar FP32 kernel, adds two
 vectors and checks every result.
 
 ```cpp
@@ -110,10 +110,8 @@ vectors and checks every result.
 int main() {
     using namespace mlir::speir::spekernel;
     float a[] = {1, 2, 3, 4}, b[] = {4, 3, 2, 1}, y[4]{};
-    auto add = get_spe_binary_function(0, typeid(float), typeid(float),
-                                       typeid(float), spe_binary_op::ADD, false);
-    if (!add) return 1;
-    add(a, 0, sizeof(float), b, 0, sizeof(float), y, 0, sizeof(float), 4, 4, 4);
+    scalar::spe_binary_2d<float, float, float, spe_binary_op::ADD>(
+        a, 0, sizeof(a), b, 0, sizeof(b), y, 0, sizeof(y), 1, 4, 1, 4);
     for (float v : y) if (v != 5) return 2;
     std::printf("[%g, %g, %g, %g]\n", y[0], y[1], y[2], y[3]);
     return 0;
@@ -144,7 +142,7 @@ c++ -std=c++17 -O2 -Ibuild/host/install/include build/host/add.cc \
 ## Find an Operator
 
 The operator index for `spine-kernel` [0.5.0](VERSION_NUMBER) is in Simplified Chinese.
-It lists 79 kernel names across 9 topics and includes 13 complete C++17 examples.
+It lists 71 kernel names across 9 topics and includes 13 complete C++17 examples.
 
 [Operator index](doc/operators/INDEX.md#专题导航) · [Common tasks](doc/operators/INDEX.md#常用需求) · [Examples](doc/operators/INDEX.md#完整示例) · [Calling conventions](doc/operators/INDEX.md#调用约定)
 
@@ -222,7 +220,8 @@ TOOLCHAIN="$PWD/cmake/linux_riscv64.clang.toolchain.cmake"
 #### Enable tests and benchmarks
 
 For a library-only build, skip to [Build and install the RV64 library](#build-and-install-the-rv64-library).
-Both options default to `OFF` and require a successful RVV probe.
+Both options default to `OFF` and benchmarks require RVV. A host build with
+`SPINE_KERNEL_BUILD_TEST=ON` provides the scalar tests in `tests/spine_test`.
 
 > **Tip · One CMake configuration**
 >
@@ -355,10 +354,11 @@ The values below are the defaults. Pass `-DNAME=value` when configuring CMake to
   - `SPINE_KERNEL_ENABLE_IME1=ON`
   - `SPINE_KERNEL_ENABLE_IME2=ON`
 - **Shared library.** Enable this to build a shared library instead of the
-  default static archive.<br>
+  default static archive. The 2D API removes the old pointwise and normalization
+  factories. Rebuild shared-library clients against ABI 2 (`libspekernel.so.2`).<br>
   `SPINE_KERNEL_BUILD_SHARED_LIB=OFF`
-- **Unit tests.** [GoogleTest targets](#unit-tests-googletest) require a
-  successful RVV probe.<br>
+- **Unit tests.** [GoogleTest targets](#unit-tests-googletest) include scalar
+  tests on the host and backend tests on supported RISC-V builds.<br>
   `SPINE_KERNEL_BUILD_TEST=OFF`
 - **Benchmarks.** [Benchmark targets](#benchmarks-google-benchmark) require a
   successful RVV probe, Google Benchmark and the RV64 Spine Runtime SDK.<br>
@@ -486,18 +486,18 @@ tiles use the scalar reference.
 <details>
 <summary><strong>RVV · Sigmoid and Swish numerical behavior</strong></summary>
 
-RVV Sigmoid and Swish require contiguous input and output. Both FP16 and FP32
+RVV Sigmoid and Swish require contiguous columns within each row. Both FP16 and FP32
 kernels use range reduction for the exponential and refine the reciprocal
 estimate twice. The two ln2 terms share the same integer multiplier.
 
 Swish computes `alpha*x` in FP32, promoting FP16 inputs first. QuickGelu uses
-this path with `alpha=1.702f` when `GeluErf` receives `precision_mode=1` or a
-null configuration.
+this path with `alpha=1.702f` when `GeluErf` receives `precision_mode=1`. A null configuration selects standard GELU.
 
 The reference `x*sigmoid(RN_f32(alpha*x))` rounds the product to FP32 before
 evaluating the sigmoid. Comparing against `x*sigmoid(alpha*x)` instead includes
 the effect of product rounding in the measured error.
 
+The following historical results cover the former one-dimensional kernels.
 The repository omits the original K3 sample list. QEMU 9.0.50 runs at
 VLEN256 and VLEN1024 reproduced the reported maxima under round-to-nearest,
 ties-to-even. Both QuickGelu comparisons used `x = i / 4096` for every integer

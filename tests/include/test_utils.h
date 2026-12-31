@@ -63,12 +63,6 @@ const std::vector<bool>    TEST_DATA_PERMUTE_OUTER_RANGE = { true, false };
 const std::vector<bool>    TEST_DATA_PERMUTE_INNER_RANGE = { true, false };
 const std::vector<int64_t> TEST_DATA_PACK_DATA_WIDTH     = { 1 };
 
-const std::vector<int64_t> TEST_DATA_QUANTIZE_N_RANGE = { 1, 3, 7, 8, 10, 15, 16, 31, 63, 64, 127, 129, 267 };
-const std::vector<int64_t> TEST_DATA_QUANTIZE_C_RANGE = { 1, 3, 7, 8, 10, 15, 16, 31, 63, 64, 127, 129, 267 };
-
-const std::vector<int64_t> TEST_DATA_LAYERNORM_N_RANGE    = { 1, 3, 7, 8, 10, 15, 16, 31, 63, 64, 127, 129, 267 };
-const std::vector<bool>    TEST_DATA_LAYERNORM_NULL_RANGE = { false, true };
-
 const std::vector<int64_t> TEST_DATA_GEMM_M_RANGE_IME1 = { 4, 8, 16, 32, 512 };
 const std::vector<int64_t> TEST_DATA_GEMM_N_RANGE_IME1 = { 16, 32, 512 };
 const std::vector<int64_t> TEST_DATA_GEMM_K_RANGE_IME1 = { 8, 32, 512 };
@@ -95,9 +89,6 @@ const std::vector<int64_t> TEST_DATA_POOL_K_RANGE = { 4, 9, 25, 49 };
 
 const std::vector<int64_t> TEST_DATA_DWCONV_M_RANGE = { 16, 17, 21, 32, 33, 53, 64, 128 };
 const std::vector<int64_t> TEST_DATA_DWCONV_C_RANGE = { 8, 9, 16, 17, 32, 33, 128, 256 };
-
-const std::vector<int64_t> TEST_DATA_SOFTMAX_N_RANGE = { 1, 4, 8, 16, 32, 128, 1029 };
-const std::vector<int64_t> TEST_DATA_SOFTMAX_C_RANGE = { 1, 4, 8, 16, 32, 63, 128, 1029 };
 
 const std::vector<int64_t> TEST_DATA_REDUCE_CHANNELS_RANGE = { 16, 17, 21, 32, 33, 53, 64, 128, 1024 };
 const std::vector<int64_t> TEST_DATA_REDUCE_ELEMENTS_RANGE = { 8, 9, 16, 17, 32, 33, 128, 256, 1024, 2048 };
@@ -298,10 +289,6 @@ template <typename T> std::vector<T> generateRandomNumbersHP(int64_t length) {
     }
 }
 
-class BinaryTest : public TestWithParam<std::tuple<int64_t, bool>> {};
-
-class UnaryTest : public TestWithParam<int64_t> {};
-
 class ReduceTest : public TestWithParam<std::tuple<int64_t, int64_t>> {};
 
 class GemmTest : public TestWithParam<std::tuple<int64_t, int64_t, int64_t>> {};
@@ -319,14 +306,6 @@ class PermuteTest : public TestWithParam<std::tuple<int64_t, int64_t>> {};
 class UnpackTest : public TestWithParam<std::tuple<int64_t, int64_t, int64_t, int64_t>> {};
 
 class Im2ColTest : public TestWithParam<int64_t> {};
-
-class QuantizeTest : public TestWithParam<std::tuple<int64_t, int64_t>> {};
-
-// the LayerNormTest param list: n, store_in, mean, inv_mean_square, bias, beta
-class LayerNormTest : public TestWithParam<std::tuple<int64_t, bool, bool, bool, bool, bool>> {};
-
-// the SoftmaxTest param list: n, c, permute
-class SoftmaxTest : public TestWithParam<std::tuple<int64_t, int64_t>> {};
 
 // the ResizeTest param list: n, c, h, w, scale_w, scale_h
 class ResizeTest : public TestWithParam<std::tuple<int64_t, int64_t, int64_t, int64_t, float, float>> {};

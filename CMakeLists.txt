@@ -124,10 +124,10 @@ if(SPINE_COMPILER_SUPPORT_RISCV_DEFINE_RVV)
   if(SPINE_KERNEL_BUILD_BENCHMARKS)
     add_subdirectory(benchmarks)
   endif()
+endif()
 
-  if(SPINE_KERNEL_BUILD_TEST)
-    add_subdirectory(tests)
-  endif()
+if(SPINE_KERNEL_BUILD_TEST)
+  add_subdirectory(tests)
 endif()
 
 install(

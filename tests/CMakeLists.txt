@@ -9,7 +9,16 @@ FetchContent_Declare(googletest ${SPINE_KERNEL_DEP_googletest}
 FetchContent_MakeAvailable(googletest)
 
 # Define common test sources
-file(GLOB TESTCOMMON_SOURCE CONFIGURE_DEPENDS "test_*.cc")
+file(GLOB TESTCOMMON_SOURCE CONFIGURE_DEPENDS "test_*.cc"
+     "unit-tests/common/test_*.cc")
+if(SPINE_KERNEL_ENABLE_RVV AND SPINE_COMPILER_SUPPORT_RISCV_DEFINE_RVV)
+  add_compile_definitions(SPINE_KERNEL_TEST_RVV)
+else()
+  add_executable(spine_test ${TESTCOMMON_SOURCE})
+  target_link_libraries(spine_test PRIVATE GTest::gtest_main
+                                           ${SPINE_KERNEL_TARGET_NAME})
+  return()
+endif()
 message(STATUS "Found TEST_COMMON_SOURCE source files: ${TESTCOMMON_SOURCE}")
 
 # Define test sources for different architectures
