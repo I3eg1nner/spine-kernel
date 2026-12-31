@@ -79,12 +79,11 @@ if(SPINE_KERNEL_ENABLE_IME2
   add_subdirectory(ime2)
 endif()
 
-# ABI 2 removes the legacy pointwise and normalization factories. Let CMake use
-# the ABI version for the real filename too, so installs alongside ABI 1 cannot
-# overwrite the old libspekernel.so.0.5.0 through its symlink.
+# ABI 3 replaces the reduction, window, image and rotary interfaces. Use
+# separate library filenames so older clients can still load their own ABI.
 set_target_properties(
   ${SPINE_KERNEL_TARGET_NAME}
-  PROPERTIES SOVERSION 2
+  PROPERTIES SOVERSION 3
              INSTALL_RPATH "$ORIGIN"
              BUILD_WITH_INSTALL_RPATH ON)
 

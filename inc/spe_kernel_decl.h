@@ -290,101 +290,243 @@ inline int64_t SoftmaxWorkspaceElements(bool nc, int64_t c, int64_t n) {
                           int64_t out_row_stride, int64_t out_chan_stride, int64_t n, int64_t c, float epsilon,      \
                           void * workspace);
 
-#define OP_DECL_REDUCE                                               \
-    template <typename in_type, typename out_type, spe_reduce_op op> \
-    void spe_reduce(MEMREF_ARGDEF_STRIDEN(in_type, in, 1), MEMREF_ARGDEF_STRIDEN(out_type, out, 1), int64_t in_size);
+enum class spe_resize2d_nearest_mode : size_t {
+    NEAREST_MODE_FLOOR              = 0,
+    NEAREST_MODE_ROUND_PREFER_FLOOR = 1,
+};
 
-#define OP_DECL_REDUCE_MAX_NC                                                                                      \
-    template <typename in_type, typename out_type, size_t epilogue_type>                                           \
-    void spe_reduce_max_nc(MEMREF_ARGDEF_STRIDEN_CXX(in_type, in, 2), MEMREF_ARGDEF_STRIDEN_CXX(out_type, out, 2), \
-                           int64_t c, int64_t n, int64_t n_start, void * epilogue);
+// NC reduces [n,c] down columns, CN reduces [c,n] across rows. Both take (c,n).
+// Offsets and strides are bytes. Both extents are positive. The input inner
+// dimension and output are contiguous and input and output must be disjoint.
+// ArgMax/ArgMin write c int64_t first indices. ReduceMinMax writes c adjacent
+// {minimum, maximum} pairs with output strides {2*sizeof(T), sizeof(T)}.
+#define OP_DECL_REDUCE_NC                                                                                      \
+    template <typename in_type, typename out_type, spe_reduce_op op>                                           \
+    void spe_reduce_nc(MEMREF_ARGDEF_STRIDEN_CXX(in_type, in, 2), MEMREF_ARGDEF_STRIDEN_CXX(out_type, out, 2), \
+                       int64_t c, int64_t n);
 
-#define OP_DECL_REDUCE_MAX_CN                                                                                      \
-    template <typename in_type, typename out_type, size_t epilogue_type>                                           \
-    void spe_reduce_max_cn(MEMREF_ARGDEF_STRIDEN_CXX(in_type, in, 2), MEMREF_ARGDEF_STRIDEN_CXX(out_type, out, 2), \
-                           int64_t c, int64_t n, int64_t n_start, void * epilogue);
+#define OP_DECL_REDUCE_CN                                                                                      \
+    template <typename in_type, typename out_type, spe_reduce_op op>                                           \
+    void spe_reduce_cn(MEMREF_ARGDEF_STRIDEN_CXX(in_type, in, 2), MEMREF_ARGDEF_STRIDEN_CXX(out_type, out, 2), \
+                       int64_t c, int64_t n);
 
-#define OP_DECL_REDUCE_AVG_CN                                                                                      \
-    template <typename in_type, typename out_type, size_t epilogue_type>                                           \
-    void spe_reduce_avg_cn(MEMREF_ARGDEF_STRIDEN_CXX(in_type, in, 2), MEMREF_ARGDEF_STRIDEN_CXX(out_type, out, 2), \
-                           int64_t c, int64_t n, int64_t n_start, void * epilogue);
+#define OP_DECL_REDUCE_QUANTIZE_NC                                                                                 \
+    template <typename in_type, typename out_type, spe_reduce_op op>                                               \
+    void spe_reduce_quantize_nc(MEMREF_ARGDEF_STRIDEN_CXX(in_type, in, 2),                                         \
+                                MEMREF_ARGDEF_STRIDEN_CXX(out_type, out, 2), int64_t c, int64_t n, float in_scale, \
+                                int32_t in_zero_point, float out_scale, int32_t out_zero_point);
 
-#define OP_DECL_REDUCE_SUM_CN                                                                                      \
-    template <typename in_type, typename out_type, size_t epilogue_type>                                           \
-    void spe_reduce_sum_cn(MEMREF_ARGDEF_STRIDEN_CXX(in_type, in, 2), MEMREF_ARGDEF_STRIDEN_CXX(out_type, out, 2), \
-                           int64_t c, int64_t n, int64_t n_start, void * epilogue);
+#define OP_DECL_REDUCE_QUANTIZE_CN                                                                                 \
+    template <typename in_type, typename out_type, spe_reduce_op op>                                               \
+    void spe_reduce_quantize_cn(MEMREF_ARGDEF_STRIDEN_CXX(in_type, in, 2),                                         \
+                                MEMREF_ARGDEF_STRIDEN_CXX(out_type, out, 2), int64_t c, int64_t n, float in_scale, \
+                                int32_t in_zero_point, float out_scale, int32_t out_zero_point);
 
-#define OP_DECL_REDUCE_AVG_NC                                                                                      \
-    template <typename in_type, typename out_type, size_t epilogue_type>                                           \
-    void spe_reduce_avg_nc(MEMREF_ARGDEF_STRIDEN_CXX(in_type, in, 2), MEMREF_ARGDEF_STRIDEN_CXX(out_type, out, 2), \
-                           int64_t c, int64_t n, int64_t n_start, void * epilogue);
+// --- v2 row-table compute ABI (design: pool2d-dwconv-row-table-abi) -----------
+//
+// The three window compute kernels share one INPUT CONTRACT (v2):
+//
+//   input_rows[i]  the LOGICAL input window row i of this call — a pointer to
+//                  the row's element at logical column `valid_w_begin` of the
+//                  current channel block, or nullptr when the whole row is
+//                  image padding. `input_row_count` is the runtime table
+//                  length (>= the rows this call's geometry touches; the
+//                  kernel only reads rows [0, (oh-1)*sh+(kh-1)*dh+1)).
+//   valid_w_begin/end  the SEMANTICALLY valid column range of the logical
+//                  input window, [begin, end). Physical readability of staged
+//                  data is irrelevant here: an AvgPool exclude-pad divisor and
+//                  a MaxPool accumulator must not count padding taps even when
+//                  the padding rows/columns are physically materialized as
+//                  zeros.
+//   iw_stride      the row's element stride between adjacent logical W columns
+//                  (a staged frame's c_count, a view's physical W stride).
+//
+// A tap (ohi, khi, kwi) reads row `ohi*sh + khi*dh`, column `owi*sw + kwi*dw`,
+// and is VALID iff that row pointer is non-null AND the column is inside
+// [valid_w_begin, valid_w_end). Invalid taps never touch memory:
+//   - dwconv contributes `pad == nullptr ? 0 : pad[c]` (the per-input-channel
+//     window fill value; nullptr is the literal-zero fast path) times the tap
+//     weight;
+//   - avg contributes real zero to the sum and enters the divisor only when
+//     count_include_pad == 1. NONE preserves the signed mean. The historical
+//     MINMAXCLIP template denotes only ReLU, with no runtime bound slots;
+//   - max is ignored entirely. Floating max starts at -infinity, ignores NaN
+//     against a numeric accumulator and prefers +0 over -0; integer max starts
+//     at its dtype minimum. An all-padding/all-NaN floating window yields -inf.
+//
+// The kernel receives NO residency/staging/global-vs-local information: the
+// caller (lowering) normalizes staged frames, circular line buffers and
+// direct TCM tiles into the same row table. All strides are in elements.
+#define OP_DECL_CONV2D_DW_NC                                                                                      \
+    template <typename T, size_t nb, size_t kh, size_t kw, size_t sh, size_t sw, size_t dh, size_t dw,            \
+              size_t epilogue_type>                                                                               \
+    void spe_conv2d_dw_nc(const T * const * input_rows, void * weight, void * out, int64_t input_row_count,       \
+                          int64_t valid_w_begin, int64_t valid_w_end, int64_t iw_stride, int64_t cin, int64_t oh, \
+                          int64_t ow, int64_t oh_stride, int64_t ow_stride, void * epilogue, void * pad);
 
-#define OP_DECL_REDUCE_SUM_NC                                                                                      \
-    template <typename in_type, typename out_type, size_t epilogue_type>                                           \
-    void spe_reduce_sum_nc(MEMREF_ARGDEF_STRIDEN_CXX(in_type, in, 2), MEMREF_ARGDEF_STRIDEN_CXX(out_type, out, 2), \
-                           int64_t c, int64_t n, int64_t n_start, void * epilogue);
+#define OP_DECL_CONV2D_DW_NC_COMMON                                                                                    \
+    template <typename T, size_t nb, size_t epilogue_type>                                                             \
+    void spe_conv2d_dw_nc_common(const T * const * input_rows, void * weight, void * out, int64_t input_row_count,     \
+                                 int64_t valid_w_begin, int64_t valid_w_end, int64_t iw_stride, int64_t cin,           \
+                                 int64_t oh, int64_t ow, int64_t oh_stride, int64_t ow_stride, int64_t kh, int64_t kw, \
+                                 int64_t sh, int64_t sw, int64_t dh, int64_t dw, void * epilogue, void * pad);
 
-#define OP_DECL_REDUCE_L2_NC                                                                                      \
-    template <typename in_type, typename out_type, size_t epilogue_type>                                          \
-    void spe_reduce_L2_nc(MEMREF_ARGDEF_STRIDEN_CXX(in_type, in, 2), MEMREF_ARGDEF_STRIDEN_CXX(out_type, out, 2), \
-                          int64_t c, int64_t n, int64_t n_start, void * epilogue);
+#define OP_DECL_CONV2D_GDW_NC                                                                                      \
+    template <typename T, size_t nb, size_t mult, size_t epilogue_type>                                            \
+    void spe_conv2d_gdw_nc(const T * const * input_rows, void * weight, void * out, int64_t input_row_count,       \
+                           int64_t valid_w_begin, int64_t valid_w_end, int64_t iw_stride, int64_t cin, int64_t oh, \
+                           int64_t ow, int64_t oh_stride, int64_t ow_stride, int64_t kh, int64_t kw, int64_t sh,   \
+                           int64_t sw, int64_t dh, int64_t dw, void * epilogue, void * pad);
 
-#define OP_DECL_REDUCE_L2_CN                                                                       \
-    template <typename T>                                                                          \
-    void spe_reduce_L2_cn(void * input, int64_t input_offset, int64_t input_stride, void * output, \
-                          int64_t output_offset, int64_t output_stride, int64_t n, int64_t c, void * buffer);
+#define OP_DECL_CONV2D_DW_PACK_WEIGHT \
+    template <typename T>             \
+    void spe_conv2d_dw_pack_weight(void * weight, void * packed, int64_t ic, int64_t kh, int64_t kw, int64_t nb);
 
-#define OP_DECL_REDUCE_AVG_NC_QUANTIZE_SINGLE                                                             \
-    template <typename in_type, typename out_type, size_t epilogue_type>                                  \
-    void spe_reduce_avg_nc_quantize_single(MEMREF_ARGDEF_STRIDEN_CXX(in_type, in, 2),                     \
-                                           MEMREF_ARGDEF_STRIDEN_CXX(out_type, out, 2), int64_t channels, \
-                                           int64_t kernel_elements, int64_t channel_start, void * epilogue);
+#define OP_DECL_CONV2D_GDW_PACK_WEIGHT                                                                            \
+    template <typename T>                                                                                         \
+    void spe_conv2d_gdw_pack_weight(void * weight, void * packed, int64_t ic, int64_t kh, int64_t kw, int64_t nb, \
+                                    int64_t multiplier);
 
-#define OP_DECL_REDUCE_SUM_NC_QUANTIZE_SINGLE                                                             \
-    template <typename in_type, typename out_type, size_t epilogue_type>                                  \
-    void spe_reduce_sum_nc_quantize_single(MEMREF_ARGDEF_STRIDEN_CXX(in_type, in, 2),                     \
-                                           MEMREF_ARGDEF_STRIDEN_CXX(out_type, out, 2), int64_t channels, \
-                                           int64_t kernel_elements, int64_t channel_start, void * epilogue);
+#define OP_DECL_POOL2D_AVG_NC                                                                                        \
+    template <typename T, size_t nb, size_t kh, size_t kw, size_t sh, size_t sw, size_t dh, size_t dw,               \
+              size_t epilogue_type>                                                                                  \
+    void spe_pool2d_avg_nc(const T * const * input_rows, void * out, int64_t input_row_count, int64_t valid_w_begin, \
+                           int64_t valid_w_end, int64_t iw_stride, int64_t cin, int64_t oh, int64_t ow,              \
+                           int64_t oh_stride, int64_t ow_stride, int64_t count_include_pad);
 
-#define OP_DECL_REDUCE_AVG_CN_QUANTIZE_SINGLE                                                                 \
-    template <typename in_type, typename out_type, size_t epilogue_type>                                      \
-    void spe_reduce_avg_cn_quantize_single(MEMREF_ARGDEF_STRIDEN_CXX(in_type, in, 2),                         \
-                                           MEMREF_ARGDEF_STRIDEN_CXX(out_type, out, 2), int64_t c, int64_t n, \
-                                           int64_t n_start, void * epilogue);
+#define OP_DECL_POOL2D_MAX_NC                                                                                        \
+    template <typename T, size_t nb, size_t kh, size_t kw, size_t sh, size_t sw, size_t dh, size_t dw,               \
+              size_t epilogue_type>                                                                                  \
+    void spe_pool2d_max_nc(const T * const * input_rows, void * out, int64_t input_row_count, int64_t valid_w_begin, \
+                           int64_t valid_w_end, int64_t iw_stride, int64_t cin, int64_t oh, int64_t ow,              \
+                           int64_t oh_stride, int64_t ow_stride);
 
-#define OP_DECL_REDUCE_SUM_CN_QUANTIZE_SINGLE                                                                 \
-    template <typename in_type, typename out_type, size_t epilogue_type>                                      \
-    void spe_reduce_sum_cn_quantize_single(MEMREF_ARGDEF_STRIDEN_CXX(in_type, in, 2),                         \
-                                           MEMREF_ARGDEF_STRIDEN_CXX(out_type, out, 2), int64_t c, int64_t n, \
-                                           int64_t n_start, void * epilogue);
+#define OP_DECL_POOL2D_AVG_QUANTIZE_NC                                                                                 \
+    template <typename T, size_t nb, size_t kh, size_t kw, size_t sh, size_t sw, size_t dh, size_t dw,                 \
+              size_t epilogue_type>                                                                                    \
+    void spe_pool2d_avg_quantize_nc(                                                                                   \
+        const T * const * input_rows, void * out, int64_t input_row_count, int64_t valid_w_begin, int64_t valid_w_end, \
+        int64_t iw_stride, int64_t cin, int64_t oh, int64_t ow, int64_t oh_stride, int64_t ow_stride,                  \
+        int64_t count_include_pad, float in_scale, int32_t in_zero_point, float out_scale, int32_t out_zero_point);
 
-#define OP_DECL_REDUCE_AVG_NC_QUANTIZE_CHANNEL                                                             \
-    template <typename in_type, typename out_type, size_t epilogue_type>                                   \
-    void spe_reduce_avg_nc_quantize_channel(MEMREF_ARGDEF_STRIDEN_CXX(in_type, in, 2),                     \
-                                            MEMREF_ARGDEF_STRIDEN_CXX(out_type, out, 2), int64_t channels, \
-                                            int64_t kernel_elements, int64_t channel_start, void * epilogue);
+#define OP_DECL_POOLND_MAX_NC \
+    template <typename T>     \
+    void spe_poolnd_max_nc(const T * const * input_taps, T * output, int64_t valid_taps, int64_t channels);
 
-#define OP_DECL_MAXPOOL_NC                                                                                         \
-    template <typename in_type, typename out_type, size_t kb, size_t epilogue_type>                                \
-    void spe_maxpool_nc(const void ** in, int64_t in_offset, int64_t in_stride_0, const int64_t * in_mask,         \
-                        int64_t mask_max, void * pad_val, void * out, int64_t out_offset, int64_t out_stride_0,    \
-                        int64_t output_pixels, int64_t channels, int64_t kernel_elements, int64_t input_increment, \
-                        int64_t output_increment, int64_t channel_start, void * epilogue);
+#define OP_DECL_POOLND_AVG_NC                                                                              \
+    template <typename T>                                                                                  \
+    void spe_poolnd_avg_nc(const T * const * input_taps, T * output, int64_t valid_taps, int64_t channels, \
+                           int64_t divisor);
 
-#define OP_DECL_AVGPOOL_NC                                                                                         \
-    template <typename in_type, typename out_type, size_t kb, size_t epilogue_type>                                \
-    void spe_avgpool_nc(const void ** in, int64_t in_offset, int64_t in_stride_0, const int64_t * in_mask,         \
-                        int64_t mask_max, void * pad_val, void * out, int64_t out_offset, int64_t out_stride_0,    \
-                        int64_t output_pixels, int64_t channels, int64_t kernel_elements, int64_t input_increment, \
-                        int64_t output_increment, int64_t channel_start, void * epilogue);
+#define OP_DECL_POOLND_AVG_QUANTIZE_NC                                                                                \
+    template <typename T>                                                                                             \
+    void spe_poolnd_avg_quantize_nc(const T * const * input_taps, T * output, int64_t valid_taps, int64_t channels,   \
+                                    int64_t divisor, float input_scale, int32_t input_zero_point, float output_scale, \
+                                    int32_t output_zero_point);
 
-#define OP_DECL_AVGPOOL_NC_QUANTIZE_SINGLE                                                                     \
-    template <typename in_type, typename out_type, size_t kb, size_t epilogue_type>                            \
-    void spe_avgpool_nc_quantize_single(const void ** in, int64_t in_offset, int64_t in_stride_0,              \
-                                        const int64_t * in_mask, int64_t mask_max, void * pad_val, void * out, \
-                                        int64_t out_offset, int64_t out_stride_0, int64_t output_pixels,       \
-                                        int64_t channels, int64_t kernel_elements, int64_t input_increment,    \
-                                        int64_t output_increment, int64_t channel_start, void * epilogue);
+// Resize geometry uses element strides and global source/destination coordinates.
+#define OP_DECL_RESIZE1D_LINEAR_NC                                                                        \
+    template <typename T, size_t nb, spe_resize_op_coordinate_mode coordinate_mode>                       \
+    void spe_resize1d_linear_nc(                                                                          \
+        void * in, void * out, int64_t cin, std::array<int64_t, 1> i_full, std::array<int64_t, 1> o_full, \
+        std::array<int64_t, 1> i_view, std::array<int64_t, 1> i_origin, std::array<int64_t, 1> o_start,   \
+        std::array<int64_t, 1> o_size, std::array<int64_t, 1> i_stride, std::array<int64_t, 1> o_stride);
+
+#define OP_DECL_RESIZE1D_NEAREST_NC                                                                       \
+    template <typename T, size_t nb, spe_resize_op_coordinate_mode coordinate_mode,                       \
+              spe_resize2d_nearest_mode nearest_mode>                                                     \
+    void spe_resize1d_nearest_nc(                                                                         \
+        void * in, void * out, int64_t cin, std::array<int64_t, 1> i_full, std::array<int64_t, 1> o_full, \
+        std::array<int64_t, 1> i_view, std::array<int64_t, 1> i_origin, std::array<int64_t, 1> o_start,   \
+        std::array<int64_t, 1> o_size, std::array<int64_t, 1> i_stride, std::array<int64_t, 1> o_stride);
+
+#define OP_DECL_RESIZE2D_LINEAR_NC                                                                        \
+    template <typename T, size_t nb, spe_resize_op_coordinate_mode coordinate_mode>                       \
+    void spe_resize2d_linear_nc(                                                                          \
+        void * in, void * out, int64_t cin, std::array<int64_t, 2> i_full, std::array<int64_t, 2> o_full, \
+        std::array<int64_t, 2> i_view, std::array<int64_t, 2> i_origin, std::array<int64_t, 2> o_start,   \
+        std::array<int64_t, 2> o_size, std::array<int64_t, 2> i_stride, std::array<int64_t, 2> o_stride);
+
+#define OP_DECL_RESIZE2D_NEAREST_NC                                                                       \
+    template <typename T, size_t nb, spe_resize_op_coordinate_mode coordinate_mode,                       \
+              spe_resize2d_nearest_mode nearest_mode>                                                     \
+    void spe_resize2d_nearest_nc(                                                                         \
+        void * in, void * out, int64_t cin, std::array<int64_t, 2> i_full, std::array<int64_t, 2> o_full, \
+        std::array<int64_t, 2> i_view, std::array<int64_t, 2> i_origin, std::array<int64_t, 2> o_start,   \
+        std::array<int64_t, 2> o_size, std::array<int64_t, 2> i_stride, std::array<int64_t, 2> o_stride);
+
+#define OP_DECL_RESIZE3D_LINEAR_NC                                                                        \
+    template <typename T, size_t nb, spe_resize_op_coordinate_mode coordinate_mode>                       \
+    void spe_resize3d_linear_nc(                                                                          \
+        void * in, void * out, int64_t cin, std::array<int64_t, 3> i_full, std::array<int64_t, 3> o_full, \
+        std::array<int64_t, 3> i_view, std::array<int64_t, 3> i_origin, std::array<int64_t, 3> o_start,   \
+        std::array<int64_t, 3> o_size, std::array<int64_t, 3> i_stride, std::array<int64_t, 3> o_stride);
+
+#define OP_DECL_RESIZE3D_NEAREST_NC                                                                       \
+    template <typename T, size_t nb, spe_resize_op_coordinate_mode coordinate_mode,                       \
+              spe_resize2d_nearest_mode nearest_mode>                                                     \
+    void spe_resize3d_nearest_nc(                                                                         \
+        void * in, void * out, int64_t cin, std::array<int64_t, 3> i_full, std::array<int64_t, 3> o_full, \
+        std::array<int64_t, 3> i_view, std::array<int64_t, 3> i_origin, std::array<int64_t, 3> o_start,   \
+        std::array<int64_t, 3> o_size, std::array<int64_t, 3> i_stride, std::array<int64_t, 3> o_stride);
+
+#define OP_DECL_IM2COL_2D_NC                                                                                   \
+    template <typename T, size_t kh, size_t kw, size_t sh, size_t sw>                                          \
+    void spe_im2col_2d_nc(void * data_im, void * data_col, std::array<int64_t, 2> i_size,                      \
+                          std::array<int64_t, 2> i_stride, std::array<int64_t, 2> o_start,                     \
+                          std::array<int64_t, 2> o_size, int64_t pad_t, int64_t pad_l, int64_t group_channels, \
+                          int64_t input_channels, void * pad);
+
+#define OP_DECL_IM2COL_2D_NC_COMMON                                                                             \
+    template <typename T>                                                                                       \
+    void spe_im2col_2d_nc_common(void * data_im, void * data_col, std::array<int64_t, 2> i_size,                \
+                                 std::array<int64_t, 2> i_stride, std::array<int64_t, 2> o_start,               \
+                                 std::array<int64_t, 2> o_size, int64_t kh, int64_t kw, int64_t sh, int64_t sw, \
+                                 int64_t dh, int64_t dw, int64_t pad_t, int64_t pad_l, int64_t group_channels,  \
+                                 int64_t input_channels, void * pad);
+
+// Partial col contributions accumulated in out_type. Supported pairs: F16/F16,
+// F16/F32, F32/F32 and I32/I32. F16 rounds each add; I32 partial sums must fit.
+// All pitches are element
+// counts; pointers already address the declared spatial/tap/channel origins.
+// C is contiguous. Neither initialization nor an epilogue is performed here.
+#define OP_DECL_COL2IM_2D_NC                                                                                \
+    template <typename in_type, typename out_type, size_t kh, size_t kw, size_t sh, size_t sw>              \
+    void spe_col2im_2d_nc(const in_type * data_col, out_type * data_acc, std::array<int64_t, 2> input_size, \
+                          std::array<int64_t, 2> col_start, std::array<int64_t, 2> col_size,                \
+                          std::array<int64_t, 3> col_stride, int64_t tap_start, int64_t tap_count,          \
+                          std::array<int64_t, 2> output_start, std::array<int64_t, 2> output_size,          \
+                          std::array<int64_t, 2> acc_stride, int64_t channels, int64_t pad_t, int64_t pad_l);
+
+#define OP_DECL_COL2IM_2D_NC_COMMON                                                                                \
+    template <typename in_type, typename out_type>                                                                 \
+    void spe_col2im_2d_nc_common(const in_type * data_col, out_type * data_acc, std::array<int64_t, 2> input_size, \
+                                 std::array<int64_t, 2> col_start, std::array<int64_t, 2> col_size,                \
+                                 std::array<int64_t, 3> col_stride, int64_t tap_start, int64_t tap_count,          \
+                                 std::array<int64_t, 2> output_start, std::array<int64_t, 2> output_size,          \
+                                 std::array<int64_t, 2> acc_stride, int64_t channels, int64_t kh, int64_t kw,      \
+                                 int64_t sh, int64_t sw, int64_t dh, int64_t dw, int64_t pad_t, int64_t pad_l);
+
+#define OP_DECL_CONV2D_TRANSPOSE_FINALIZE                                                                      \
+    template <typename T>                                                                                      \
+    void spe_conv2d_transpose_finalize(const float * acc, const float * bias, T * output,                      \
+                                       std::array<int64_t, 2> output_size, std::array<int64_t, 2> acc_stride,  \
+                                       std::array<int64_t, 2> output_stride, int64_t channels, float clip_min, \
+                                       float clip_max);
+
+#define OP_DECL_CONV2D_TRANSPOSE_FINALIZE_QUANTIZE                                                                   \
+    void spe_conv2d_transpose_finalize_quantize(                                                                     \
+        const int32_t * acc, const float * bias, const float * scale, int8_t * output,                               \
+        std::array<int64_t, 2> output_size, std::array<int64_t, 2> acc_stride, std::array<int64_t, 2> output_stride, \
+        int64_t channels, int8_t output_zero_point);
+
+// Rotate two contiguous halves per row. Row pitches are in bytes.
+#define OP_DECL_ROTARY_NON_INTERLEAVED                                                                        \
+    template <typename T>                                                                                     \
+    void spe_rotary_non_interleaved(const void * src, const void * cos_ptr, const void * sin_ptr, void * dst, \
+                                    int64_t rows, int64_t src_row_stride_bytes, int64_t dst_row_stride_bytes, \
+                                    int64_t cos_row_stride_bytes, int64_t sin_row_stride_bytes, int64_t half, \
+                                    int64_t tail_bytes);
 
 #define OP_DECL_MEMCPY void spe_memcpy(void * dst, const void * src, int64_t size);
 
@@ -412,52 +554,6 @@ inline int64_t SoftmaxWorkspaceElements(bool nc, int64_t c, int64_t n) {
                         const std::array<int64_t, 3UL> & in_size, const std::array<int64_t, 3UL> & out_size,   \
                         const std::array<int, 3UL> & permute_order);
 
-#define OP_DECL_RESIZE_NEAREST_NC                                                                                    \
-    template <typename in_type, spe_resize_op_coordinate_mode coordinate_mode, size_t RANK>                          \
-    void spe_resize_nearest_nc(void * input, int64_t input_offset, int64_t input_stride_0, void * output,            \
-                               int64_t output_offset, int64_t output_stride_0, void * resize_mask, int64_t channels, \
-                               const int64_t * input_shape, const int64_t * output_shape, int64_t output_start,      \
-                               int64_t output_count);
-
-#define OP_DECL_RESIZE_LINEAR_NC                                                                                    \
-    template <typename in_type, spe_resize_op_coordinate_mode coordinate_mode, size_t RANK>                         \
-    void spe_resize_linear_nc(void * input, int64_t input_offset, int64_t input_stride_0, void * output,            \
-                              int64_t output_offset, int64_t output_stride_0, void * resize_mask, int64_t channels, \
-                              const int64_t * input_shape, const int64_t * output_shape, int64_t output_start,      \
-                              int64_t output_count);
-
-#define OP_DECL_ROTARY_EMBEDDING_HD                                                                           \
-    template <typename data_type, typename cache_type, bool interleaved>                                      \
-    void spe_rotary_embedding_hd(                                                                             \
-        MEMREF_ARGDEF_STRIDEN_CXX(data_type, input, 4), MEMREF_ARGDEF_STRIDEN_CXX(cache_type, cos_cache, 2),  \
-        MEMREF_ARGDEF_STRIDEN_CXX(cache_type, sin_cache, 2), MEMREF_ARGDEF_STRIDEN_CXX(data_type, output, 4), \
-        int64_t batch_size, int64_t sequence_length, int64_t num_heads, int64_t head_dim,                     \
-        int64_t rotary_embedding_dim);
-
-#define OP_DECL_DWCONV2D_NC                                                                                           \
-    template <typename in_type, typename weight_type, typename out_type, size_t kh, size_t kw, size_t stride_h,       \
-              size_t stride_w, size_t epilogue_type>                                                                  \
-    void spe_dwconv2d_nc(void * in, int64_t in_offset, std::array<int64_t, 2> in_stride, void * weight,               \
-                         int64_t weight_offset, std::array<int64_t, 2> weight_stride, void * out, int64_t out_offset, \
-                         std::array<int64_t, 2> out_stride, int64_t ih, int64_t iw, int64_t cin, int64_t cout,        \
-                         int64_t group, int64_t channel_start, void * epilogue);
-
-#define OP_DECL_DWCONV_NC                                                                                         \
-    template <typename in_type, typename out_type, size_t kb, size_t epilogue_type>                               \
-    void spe_dwconv_nc(const void ** in, int64_t in_offset, int64_t in_stride_0, const int64_t * in_mask,         \
-                       int64_t mask_max, void * pad_val, const void ** kernel, int64_t kernel_offset,             \
-                       int64_t kernel_stride_0, void * out, int64_t out_offset, int64_t out_stride_0,             \
-                       int64_t output_pixels, int64_t channels, int64_t kernel_elements, int64_t input_increment, \
-                       int64_t output_increment, int64_t channel_start, void * epilogue);
-
-#define OP_DECL_DWCONV_NC_QUANTIZE_CHANNEL                                                                          \
-    template <typename in_type, typename out_type, size_t kb, size_t epilogue_type>                                 \
-    void spe_dwconv_nc_quantize_channel(                                                                            \
-        const void ** in, int64_t in_offset, int64_t in_stride_0, const int64_t * in_mask, int64_t mask_max,        \
-        void * pad_val, const void ** kernel, int64_t kernel_offset, int64_t kernel_stride_0, void * out,           \
-        int64_t out_offset, int64_t out_stride_0, int64_t output_pixels, int64_t channels, int64_t kernel_elements, \
-        int64_t input_increment, int64_t output_increment, int64_t channel_start, void * epilogue);
-
 #define OP_DECL_IM2COL                                                                                       \
     template <size_t element_bytes, size_t RANK>                                                             \
     void spe_im2col(const void * data_im_raw, int64_t group_channels, int64_t input_channels,                \
@@ -471,14 +567,6 @@ inline int64_t SoftmaxWorkspaceElements(bool nc, int64_t c, int64_t n) {
     void spe_patch_embedding_pack_3d_v2(                                                                  \
         MEMREF_ARGDEF_STRIDEN_CXX(uint8_t, in, 3), MEMREF_ARGDEF_STRIDEN_CXX(uint32_t, token_offsets, 1), \
         MEMREF_ARGDEF_STRIDEN_CXX(uint8_t, out, 4), int64_t token_count, void * pad_raw);
-
-#define OP_DECL_COL2IM_NWC                                                                                     \
-    template <typename in_dtype, typename out_dtype, size_t RANK, size_t epilogue_type>                        \
-    void spe_col2im_nwc(const void * data_col_raw, int64_t group_channels, int64_t output_channels,            \
-                        const int64_t * output_shape, const int64_t * kernel_shape, const int64_t * stride,    \
-                        const int64_t * dilation, const int64_t * pad, int64_t rank_cur, int64_t output_start, \
-                        int64_t output_count, void * data_im_raw, const void * padding_value_raw,              \
-                        void * epilogue_raw);
 
 #define OP_DECL_PACK_DNN                                                                                       \
     template <size_t in_element_bytes, size_t out_element_bytes, size_t mb, size_t nb, bool perm_inner,        \
@@ -807,6 +895,35 @@ template <class A, class B, class C> struct spe_direct_signature {
     }
 
 namespace scalar {
+OP_DECL_REDUCE_NC;
+OP_DECL_REDUCE_CN;
+OP_DECL_REDUCE_QUANTIZE_NC;
+OP_DECL_REDUCE_QUANTIZE_CN;
+OP_DECL_CONV2D_DW_NC;
+OP_DECL_CONV2D_DW_NC_COMMON;
+OP_DECL_CONV2D_GDW_NC;
+OP_DECL_CONV2D_DW_PACK_WEIGHT;
+OP_DECL_CONV2D_GDW_PACK_WEIGHT;
+OP_DECL_POOL2D_AVG_NC;
+OP_DECL_POOL2D_MAX_NC;
+OP_DECL_POOL2D_AVG_QUANTIZE_NC;
+OP_DECL_POOLND_MAX_NC;
+OP_DECL_POOLND_AVG_NC;
+OP_DECL_POOLND_AVG_QUANTIZE_NC;
+OP_DECL_RESIZE1D_LINEAR_NC;
+OP_DECL_RESIZE1D_NEAREST_NC;
+OP_DECL_RESIZE2D_LINEAR_NC;
+OP_DECL_RESIZE2D_NEAREST_NC;
+OP_DECL_RESIZE3D_LINEAR_NC;
+OP_DECL_RESIZE3D_NEAREST_NC;
+OP_DECL_IM2COL_2D_NC;
+OP_DECL_IM2COL_2D_NC_COMMON;
+OP_DECL_COL2IM_2D_NC;
+OP_DECL_COL2IM_2D_NC_COMMON;
+OP_DECL_CONV2D_TRANSPOSE_FINALIZE;
+OP_DECL_CONV2D_TRANSPOSE_FINALIZE_QUANTIZE;
+OP_DECL_ROTARY_NON_INTERLEAVED;
+
 OP_DECL_SOFTMAX_NC;
 OP_DECL_SOFTMAX_CN;
 OP_DECL_UNARY_2D;
@@ -824,40 +941,14 @@ OP_DECL_SIMPLIFIED_LAYER_NORM_NC;
 OP_DECL_SKIP_SIMPLIFIED_LAYER_NORM_NC;
 OP_DECL_LAYERNORM_NC;
 
-OP_DECL_REDUCE;
-OP_DECL_REDUCE_MAX_NC;
-OP_DECL_REDUCE_MAX_CN;
-OP_DECL_REDUCE_AVG_NC;
-OP_DECL_REDUCE_AVG_CN;
-OP_DECL_REDUCE_SUM_NC;
-OP_DECL_REDUCE_SUM_CN;
-OP_DECL_REDUCE_L2_NC;
-OP_DECL_REDUCE_L2_CN;
-
-OP_DECL_REDUCE_AVG_NC_QUANTIZE_SINGLE;
-OP_DECL_REDUCE_AVG_NC_QUANTIZE_CHANNEL;
-OP_DECL_REDUCE_AVG_CN_QUANTIZE_SINGLE;
-OP_DECL_REDUCE_SUM_NC_QUANTIZE_SINGLE;
-OP_DECL_REDUCE_SUM_CN_QUANTIZE_SINGLE;
-
-OP_DECL_MAXPOOL_NC;
-OP_DECL_AVGPOOL_NC;
-OP_DECL_AVGPOOL_NC_QUANTIZE_SINGLE;
 OP_DECL_MEMCPY;
 OP_DECL_FILL_N;
 OP_DECL_MEMCPY2D;
 OP_DECL_PAD;
 OP_DECL_PERMUTE;
 OP_DECL_PERMUTE_3D;
-OP_DECL_RESIZE_NEAREST_NC;
-OP_DECL_RESIZE_LINEAR_NC;
-OP_DECL_ROTARY_EMBEDDING_HD;
-OP_DECL_DWCONV2D_NC;
-OP_DECL_DWCONV_NC;
-OP_DECL_DWCONV_NC_QUANTIZE_CHANNEL;
 OP_DECL_IM2COL;
 OP_DECL_PATCH_EMBEDDING_PACK_3D_V2;
-OP_DECL_COL2IM_NWC;
 OP_DECL_UNPACK;
 OP_DECL_SHUFFLE_PACK_X4;
 SPE_DECLARE_DIRECT_V2(spe_direct_conv2d_v2);
@@ -877,6 +968,33 @@ OP_DECL_IM2COL_PACK_2D_V2;
 }  // namespace scalar
 
 namespace rvv {
+OP_DECL_REDUCE_NC;
+OP_DECL_REDUCE_CN;
+OP_DECL_REDUCE_QUANTIZE_NC;
+OP_DECL_REDUCE_QUANTIZE_CN;
+OP_DECL_CONV2D_DW_NC;
+OP_DECL_CONV2D_DW_NC_COMMON;
+OP_DECL_CONV2D_GDW_NC;
+OP_DECL_POOL2D_AVG_NC;
+OP_DECL_POOL2D_MAX_NC;
+OP_DECL_POOL2D_AVG_QUANTIZE_NC;
+OP_DECL_POOLND_MAX_NC;
+OP_DECL_POOLND_AVG_NC;
+OP_DECL_POOLND_AVG_QUANTIZE_NC;
+OP_DECL_RESIZE1D_LINEAR_NC;
+OP_DECL_RESIZE1D_NEAREST_NC;
+OP_DECL_RESIZE2D_LINEAR_NC;
+OP_DECL_RESIZE2D_NEAREST_NC;
+OP_DECL_RESIZE3D_LINEAR_NC;
+OP_DECL_RESIZE3D_NEAREST_NC;
+OP_DECL_IM2COL_2D_NC;
+OP_DECL_IM2COL_2D_NC_COMMON;
+OP_DECL_COL2IM_2D_NC;
+OP_DECL_COL2IM_2D_NC_COMMON;
+OP_DECL_CONV2D_TRANSPOSE_FINALIZE;
+OP_DECL_CONV2D_TRANSPOSE_FINALIZE_QUANTIZE;
+OP_DECL_ROTARY_NON_INTERLEAVED;
+
 OP_DECL_SOFTMAX_NC;
 OP_DECL_SOFTMAX_CN;
 OP_DECL_UNARY_2D;
@@ -893,29 +1011,12 @@ OP_DECL_RMS_NORM_NC;
 OP_DECL_SIMPLIFIED_LAYER_NORM_NC;
 OP_DECL_SKIP_SIMPLIFIED_LAYER_NORM_NC;
 OP_DECL_LAYERNORM_NC;
-OP_DECL_REDUCE;
-OP_DECL_REDUCE_MAX_NC;
-OP_DECL_REDUCE_MAX_CN;
-OP_DECL_REDUCE_AVG_NC;
-OP_DECL_REDUCE_SUM_NC;
-OP_DECL_REDUCE_L2_NC;
-OP_DECL_REDUCE_AVG_NC_QUANTIZE_SINGLE;
-OP_DECL_REDUCE_SUM_NC_QUANTIZE_SINGLE;
-OP_DECL_REDUCE_AVG_NC_QUANTIZE_CHANNEL;
-OP_DECL_MAXPOOL_NC;
-OP_DECL_AVGPOOL_NC;
-OP_DECL_AVGPOOL_NC_QUANTIZE_SINGLE;
 OP_DECL_MEMCPY;
 OP_DECL_FILL_N;
 OP_DECL_MEMCPY2D;
 OP_DECL_PAD;
 OP_DECL_PERMUTE;
-OP_DECL_RESIZE_NEAREST_NC;
-OP_DECL_RESIZE_LINEAR_NC;
-OP_DECL_DWCONV_NC;
-OP_DECL_DWCONV_NC_QUANTIZE_CHANNEL;
 OP_DECL_IM2COL;
-OP_DECL_COL2IM_NWC;
 OP_DECL_REPACK;
 
 OP_DECL_MMT4D_V2(transposed);

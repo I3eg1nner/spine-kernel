@@ -83,65 +83,6 @@ int main() {
 
 输入与可选 skip、pre_bias 在 FP32 中求和后做简化归一化。skip 和 residual 是紧排的输入类型 `[n,c]`，pre_bias 长度为 c。可独立省略 residual、mean、inverse。mean 和 inverse 各为 n 个 float，mean 写零。
 
-### spe_rotary_embedding_hd
+### spe_rotary_non_interleaved
 
-**nn**　直调 `scalar`　工厂 `scalar`　`stable`
-
-**语义**　对 `[batch,sequence,head,dim]` 的最后一维旋转。设 `r` 为旋转长度，`interleaved=true` 配对 `(2i,2i+1)`，否则配对 `(i,i+r/2)`。每对以 float 计算 `(x0×cos-x1×sin, x0×sin+x1×cos)`，转回数据类型。剩余维原样复制。
-
-**调用约束**　`strided`。四维数据与二维缓存的偏移及各维步长均按字节。cos 和 sin 至少覆盖 `[sequence_length,r/2]`，同一序列位置由所有 batch 和 head 共用。各维为正，旋转长度非正时取 `head_dim`，最终 r 必须是正偶数且不超过 `head_dim`。
-
-**特化与陷阱**　按数据类型、缓存类型和配对方式查找。没有独立位置索引参数。增量解码时，调用者应将缓存的起始偏移调到所需位置。不要把缓存第 0 维当成 head。
-
-**查找示例**　`get_spe_rotary_embedding_hd_function(0, typeid(float), typeid(float), false)` 返回对应的 scalar 入口。
-
-<details><summary>接口与模板参数 · get_spe_rotary_embedding_hd_function</summary>
-
-```cpp
-// scalar
-template <typename data_type, typename cache_type, bool interleaved>
-void spe_rotary_embedding_hd(void *input, int64_t input_offset,
-                             const std::array<int64_t, 4> &input_stride, void *cos_cache,
-                             int64_t cos_cache_offset, const std::array<int64_t, 2> &cos_cache_stride,
-                             void *sin_cache, int64_t sin_cache_offset,
-                             const std::array<int64_t, 2> &sin_cache_stride, void *output,
-                             int64_t output_offset, const std::array<int64_t, 4> &output_stride,
-                             int64_t batch_size, int64_t sequence_length, int64_t num_heads,
-                             int64_t head_dim, int64_t rotary_embedding_dim);
-
-// mlir::speir::spekernel
-spe_rotary_embedding_hd_function_def
-get_spe_rotary_embedding_hd_function(const uint64_t march, const std::type_info &data_type,
-                                     const std::type_info &cache_type, const bool interleaved);
-
-// 工厂返回的可调用类型
-using spe_rotary_embedding_hd_function_def = std::function<void(
-    void *input, int64_t input_offset, const std::array<int64_t, 4> &input_stride, void *cos_cache,
-    int64_t cos_cache_offset, const std::array<int64_t, 2> &cos_cache_stride, void *sin_cache,
-    int64_t sin_cache_offset, const std::array<int64_t, 2> &sin_cache_stride, void *output,
-    int64_t output_offset, const std::array<int64_t, 4> &output_stride, int64_t batch_size,
-    int64_t sequence_length, int64_t num_heads, int64_t head_dim, int64_t rotary_embedding_dim)>;
-```
-
-</details>
-
-<details><summary>工厂查找参数与状态（8 组后端条件）</summary>
-
-省略首参 `march`。其余参数依次为 `data_type, cache_type, interleaved`。
-
-| 查找参数 | 登记后端 | 状态 | 登记编号 |
-| --- | --- | --- | --- |
-| `typeid(float), typeid(float), false` | scalar | `stable` | `#518` |
-| `typeid(float), typeid(float), true` | scalar | `stable` | `#519` |
-| `typeid(float), typeid(_spe_fp16_), false` | scalar | `stable` | `#520` |
-| `typeid(float), typeid(_spe_fp16_), true` | scalar | `stable` | `#521` |
-| `typeid(_spe_fp16_), typeid(float), false` | scalar | `stable` | `#522` |
-| `typeid(_spe_fp16_), typeid(float), true` | scalar | `stable` | `#523` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), false` | scalar | `stable` | `#524` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), true` | scalar | `stable` | `#525` |
-
-</details>
-
-### 旋转位置编码的缓存
-
-[`spe_rotary_embedding_hd`](#spe_rotary_embedding_hd) 的 cos、sin 是两张只读表。每张至少覆盖 `[sequence_length,r/2]`，按缓存类型的字节数、偏移和两维步长计。旋转长度参数非正时取 head_dim，有效旋转长度 r 为正偶数且不超过 head_dim，表在 batch 和 head 间复用。
+`<T>(src,cos,sin,dst,rows,src_stride,dst_stride,cos_stride,sin_stride,half,tail_bytes)`，T 为 FP16 或 FP32，数据及缓存同型。每行前 `2*half` 项按前后两半配对，用同一行的 cos 和 sin 做旋转。末尾 `tail_bytes` 原样复制。四个行距都按字节计，缓存行距为零时所有行共享同一份缓存。调用方负责将输入和缓存定位到正确的序列位置。该入口不处理相邻交错配对。

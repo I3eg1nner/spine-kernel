@@ -15,6 +15,7 @@ if(SPINE_KERNEL_ENABLE_RVV AND SPINE_COMPILER_SUPPORT_RISCV_DEFINE_RVV)
   add_compile_definitions(SPINE_KERNEL_TEST_RVV)
 else()
   add_executable(spine_test ${TESTCOMMON_SOURCE})
+  target_include_directories(spine_test PRIVATE ../src)
   target_link_libraries(spine_test PRIVATE GTest::gtest_main
                                            ${SPINE_KERNEL_TARGET_NAME})
   return()

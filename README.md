@@ -36,14 +36,14 @@ kernels on processors with RISC-V Vector (RVV), SpacemiT IME1 or IME2.
 - **Fused operations.** Some INT8 matrix kernels apply compensation, bias,
   scaling and clipping before writing the result.
 
-The [operator index](doc/operators/INDEX.md#专题导航) lists **71 kernel names**.
+The [operator index](doc/operators/INDEX.md#专题导航) lists **75 kernel names**.
 The counts below include each kernel for which the index lists a factory candidate
 or a direct backend entry. A kernel can appear in more than one row.
 
 | Backend | Kernel names | Example operation |
 | :--- | ---: | :--- |
-| **Scalar** | 70 | [Elementwise addition](doc/operators/pointwise.md#spe_binary_2d) |
-| **RVV** | 46 | [Row maximum](doc/operators/reduce.md#spe_reduce_max_nc) |
+| **Scalar** | 74 | [Elementwise addition](doc/operators/pointwise.md#spe_binary_2d) |
+| **RVV** | 55 | [Row maximum](doc/operators/reduce.md#spe_reduce_cn) |
 | **IME1** | 4 | [Quantized matrix multiplication](doc/operators/matrix.md#spe_mmt4d_quantize) |
 | **IME2** | 25 | [Tile packing](doc/operators/pack.md#spe_pack_v2) |
 
@@ -142,7 +142,7 @@ c++ -std=c++17 -O2 -Ibuild/host/install/include build/host/add.cc \
 ## Find an Operator
 
 The operator index for `spine-kernel` [0.5.0](VERSION_NUMBER) is in Simplified Chinese.
-It lists 71 kernel names across 9 topics and includes 13 complete C++17 examples.
+It lists 75 kernel names across 9 topics and includes 13 complete C++17 examples.
 
 [Operator index](doc/operators/INDEX.md#专题导航) · [Common tasks](doc/operators/INDEX.md#常用需求) · [Examples](doc/operators/INDEX.md#完整示例) · [Calling conventions](doc/operators/INDEX.md#调用约定)
 
@@ -211,11 +211,6 @@ TOOLCHAIN="$PWD/cmake/linux_riscv64.clang.toolchain.cmake"
 ```
 
 </details>
-
-> **Warning · Clang 19.1**
->
-> Clang 19.1 in SpacemiT 1.1.2 passes the CMake probes but rejects a `vsetvli`
-> instruction in the [RVV depthwise convolution kernel](src/rvv/inner-kernel/spe_dwconv2d_nc_inner_kernel.h#L25).
 
 #### Enable tests and benchmarks
 
@@ -294,19 +289,19 @@ executables to a compatible RISC-V device. For standalone benchmarks, copy
 
 **Host install path** `$PREFIX/bin/spine_test`
 
-List and run one [FP32 row maximum test](tests/unit-tests/rvv/test_reduce_max_nc.cc)
-for 128 rows of 64 channels, then run the [RVV packing tests](tests/unit-tests/rvv/test_pack_contract.cc).
+List and run one [extrema and index test](tests/unit-tests/common/test_reduce_extrema.cc)
+for both reduction layouts, then run the [RVV packing tests](tests/unit-tests/rvv/test_pack_contract.cc).
 GoogleTest uses wildcard filters.
 
 ```bash
-ut_filter='*RvvReduceMaxNcf32f32_none*_C64_N128_*'
+ut_filter='ReduceExtrema.PitchedViewsFirstTiesAndInfinity'
 ./spine_test --gtest_list_tests --gtest_filter="$ut_filter"
-./spine_test --gtest_filter="$ut_filter" --gtest_output=xml:reduce-max.xml
+./spine_test --gtest_filter="$ut_filter" --gtest_output=xml:reduce.xml
 ./spine_test --gtest_filter='SpePackContract.*'
 ```
 
 **Expected results.** The first filter matches one test and the run writes
-`reduce-max.xml`. The packing suite runs seven tests.
+`reduce.xml`. The packing suite runs seven tests.
 
 List all cases with `./spine_test --gtest_list_tests`. Run the full suite with
 `./spine_test` only on a core that supports every included backend.
@@ -316,17 +311,17 @@ List all cases with `./spine_test --gtest_list_tests`. Run the full suite with
 **Host install path** `$PREFIX/bin/spine_bench_rvv`
 
 Google Benchmark uses regular expressions. Check that the filter lists one
-[FP32 row maximum benchmark](benchmarks/kernels/bench_reduce_max_nc.cc) for
-the same shape as the unit test, then measure it three times.
+[FP32 row sum benchmark](benchmarks/kernels/bench_reduce.cc) for
+128 rows of 64 elements, then measure it three times.
 
 ```bash
-bench_filter='^bench_reduce_max_nc<RvvBackend, float>/c:64/n:128/'
+bench_filter='^rvv/spe_reduce_cn/sum/outputs:128/length:64$'
 ./spine_bench_rvv --benchmark_list_tests=true --benchmark_filter="$bench_filter"
 ./spine_bench_rvv --benchmark_filter="$bench_filter" --benchmark_repetitions=3 \
-  --benchmark_out=reduce-max.json --benchmark_out_format=json
+  --benchmark_out=reduce.json --benchmark_out_format=json
 ```
 
-**Expected results.** In `reduce-max.json`, look for a record where
+**Expected results.** In `reduce.json`, look for a record where
 `aggregate_name` is `median`. Check `time_unit` before comparing `real_time`.
 Keep the physical core, build options and input shape fixed. Use QEMU for
 functional checks and target hardware for timing.
@@ -354,8 +349,8 @@ The values below are the defaults. Pass `-DNAME=value` when configuring CMake to
   - `SPINE_KERNEL_ENABLE_IME1=ON`
   - `SPINE_KERNEL_ENABLE_IME2=ON`
 - **Shared library.** Enable this to build a shared library instead of the
-  default static archive. The 2D API removes the old pointwise and normalization
-  factories. Rebuild shared-library clients against ABI 2 (`libspekernel.so.2`).<br>
+  default static archive. The reduction, window and spatial APIs require
+  rebuilding shared-library clients against ABI 3 (`libspekernel.so.3`).<br>
   `SPINE_KERNEL_BUILD_SHARED_LIB=OFF`
 - **Unit tests.** [GoogleTest targets](#unit-tests-googletest) include scalar
   tests on the host and backend tests on supported RISC-V builds.<br>

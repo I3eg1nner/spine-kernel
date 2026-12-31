@@ -83,16 +83,6 @@ const std::vector<int64_t> TEST_DATA_CONV2D_M_RANGE_IME2 = { 1, 2, 7 };
 const std::vector<int64_t> TEST_DATA_CONV2D_N_RANGE_IME2 = { 16, 32, 64, 1024 };
 const std::vector<int64_t> TEST_DATA_CONV2D_K_RANGE_IME2 = { 8, 16, 32, 64, 128 };
 
-const std::vector<int64_t> TEST_DATA_POOL_N_RANGE = { 4, 8, 16, 32, 128 };
-const std::vector<int64_t> TEST_DATA_POOL_C_RANGE = { 8, 16, 32, 128, 267 };
-const std::vector<int64_t> TEST_DATA_POOL_K_RANGE = { 4, 9, 25, 49 };
-
-const std::vector<int64_t> TEST_DATA_DWCONV_M_RANGE = { 16, 17, 21, 32, 33, 53, 64, 128 };
-const std::vector<int64_t> TEST_DATA_DWCONV_C_RANGE = { 8, 9, 16, 17, 32, 33, 128, 256 };
-
-const std::vector<int64_t> TEST_DATA_REDUCE_CHANNELS_RANGE = { 16, 17, 21, 32, 33, 53, 64, 128, 1024 };
-const std::vector<int64_t> TEST_DATA_REDUCE_ELEMENTS_RANGE = { 8, 9, 16, 17, 32, 33, 128, 256, 1024, 2048 };
-
 const std::vector<int64_t> TEST_DATA_RESIZE_N_RANGE = { 1, 2 };
 const std::vector<int64_t> TEST_DATA_RESIZE_C_RANGE = { 4, 514 };
 const std::vector<int64_t> TEST_DATA_RESIZE_H_RANGE = { 8, 63 };
@@ -289,13 +279,9 @@ template <typename T> std::vector<T> generateRandomNumbersHP(int64_t length) {
     }
 }
 
-class ReduceTest : public TestWithParam<std::tuple<int64_t, int64_t>> {};
-
 class GemmTest : public TestWithParam<std::tuple<int64_t, int64_t, int64_t>> {};
 
 class Conv2DTest : public TestWithParam<std::tuple<int64_t, int64_t, int64_t, int64_t, int64_t>> {};
-
-class PoolTest : public TestWithParam<std::tuple<int64_t, int64_t, int64_t>> {};
 
 // the param list: M, N, mb, nb, slide, pad_value, data_width, permute.
 class PackTest
@@ -304,11 +290,6 @@ class PackTest
 class PermuteTest : public TestWithParam<std::tuple<int64_t, int64_t>> {};
 
 class UnpackTest : public TestWithParam<std::tuple<int64_t, int64_t, int64_t, int64_t>> {};
-
-class Im2ColTest : public TestWithParam<int64_t> {};
-
-// the ResizeTest param list: n, c, h, w, scale_w, scale_h
-class ResizeTest : public TestWithParam<std::tuple<int64_t, int64_t, int64_t, int64_t, float, float>> {};
 
 struct TestPackParams {
     size_t in_element_bytes;
