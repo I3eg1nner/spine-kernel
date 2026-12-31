@@ -31,12 +31,12 @@
 - **内核分派**　工厂函数根据目标核、数据类型和操作选择内核。选择条件不变时，可复用返回的函数。
 - **算子融合**　部分 INT8 矩阵乘内核可在写回结果前完成补偿、加偏置、缩放和裁剪。
 
-[算子索引](doc/operators/INDEX.md#专题导航)收录了 **71 个内核名**。下表按索引中的工厂候选或直调后端计数，同一内核可计入多个后端。
+[算子索引](doc/operators/INDEX.md#专题导航)收录了 **75 个内核名**。下表按索引中的工厂候选或直调后端计数，同一内核可计入多个后端。
 
 | 后端 | 内核名数 | 算子示例 |
 | :--- | ---: | :--- |
-| **Scalar** | 70 | [逐元素加法](doc/operators/pointwise.md#spe_binary_2d) |
-| **RVV** | 46 | [按行求最大值](doc/operators/reduce.md#spe_reduce_max_nc) |
+| **Scalar** | 74 | [逐元素加法](doc/operators/pointwise.md#spe_binary_2d) |
+| **RVV** | 55 | [按行求最大值](doc/operators/reduce.md#spe_reduce_cn) |
 | **IME1** | 4 | [量化矩阵乘](doc/operators/matrix.md#spe_mmt4d_quantize) |
 | **IME2** | 25 | [分块打包](doc/operators/pack.md#spe_pack_v2) |
 
@@ -122,7 +122,7 @@ c++ -std=c++17 -O2 -Ibuild/host/install/include build/host/add.cc \
 
 ## 查找算子
 
-`spine-kernel` [0.5.0](VERSION_NUMBER) 的算子索引按 9 个专题收录了 71 个内核名，并提供 13 个完整的 C++17 示例。
+`spine-kernel` [0.5.0](VERSION_NUMBER) 的算子索引按 9 个专题收录了 75 个内核名，并提供 13 个完整的 C++17 示例。
 
 [算子索引](doc/operators/INDEX.md#专题导航) · [常用需求](doc/operators/INDEX.md#常用需求) · [完整示例](doc/operators/INDEX.md#完整示例) · [调用约定](doc/operators/INDEX.md#调用约定)
 
@@ -180,10 +180,6 @@ TOOLCHAIN="$PWD/cmake/linux_riscv64.clang.toolchain.cmake"
 ```
 
 </details>
-
-> **警告 · Clang 19.1**
->
-> SpacemiT 1.1.2 中的 Clang 19.1 能通过 CMake 探测，但编译 [RVV 深度卷积内核](src/rvv/inner-kernel/spe_dwconv2d_nc_inner_kernel.h#L25)中的 `vsetvli` 指令时会报错。
 
 #### 启用单元测试与基准测试
 
@@ -248,16 +244,16 @@ cmake --install "$BUILD"
 
 **主机安装路径**　`$PREFIX/bin/spine_test`
 
-先列出并运行一个 [FP32 逐行最大值用例](tests/unit-tests/rvv/test_reduce_max_nc.cc)，输入为 128 行、每行 64 个通道，再运行 [RVV 打包测试](tests/unit-tests/rvv/test_pack_contract.cc)。GoogleTest 使用通配符筛选。
+先列出并运行一个 [归约用例](tests/unit-tests/common/test_reduce_extrema.cc)，覆盖索引和极值的两种布局，再运行 [RVV 打包测试](tests/unit-tests/rvv/test_pack_contract.cc)。GoogleTest 使用通配符筛选。
 
 ```bash
-ut_filter='*RvvReduceMaxNcf32f32_none*_C64_N128_*'
+ut_filter='ReduceExtrema.PitchedViewsFirstTiesAndInfinity'
 ./spine_test --gtest_list_tests --gtest_filter="$ut_filter"
-./spine_test --gtest_filter="$ut_filter" --gtest_output=xml:reduce-max.xml
+./spine_test --gtest_filter="$ut_filter" --gtest_output=xml:reduce.xml
 ./spine_test --gtest_filter='SpePackContract.*'
 ```
 
-**预期结果**　首个筛选条件匹配 1 个用例，结果写入 `reduce-max.xml`。打包测试运行 7 个用例。
+**预期结果**　首个筛选条件匹配 1 个用例，结果写入 `reduce.xml`。打包测试运行 7 个用例。
 
 用 `./spine_test --gtest_list_tests` 查看全部用例。确认目标核支持涉及的所有后端后，可执行 `./spine_test` 运行完整测试集。
 
@@ -265,16 +261,16 @@ ut_filter='*RvvReduceMaxNcf32f32_none*_C64_N128_*'
 
 **主机安装路径**　`$PREFIX/bin/spine_bench_rvv`
 
-Google Benchmark 使用正则表达式筛选。先确认只列出 1 个与单元测试形状相同的 [FP32 逐行最大值用例](benchmarks/kernels/bench_reduce_max_nc.cc)，再重复测量 3 次。
+Google Benchmark 使用正则表达式筛选。先确认只列出 1 个 128 行、每行 64 个元素的 [FP32 逐行求和用例](benchmarks/kernels/bench_reduce.cc)，再重复测量 3 次。
 
 ```bash
-bench_filter='^bench_reduce_max_nc<RvvBackend, float>/c:64/n:128/'
+bench_filter='^rvv/spe_reduce_cn/sum/outputs:128/length:64$'
 ./spine_bench_rvv --benchmark_list_tests=true --benchmark_filter="$bench_filter"
 ./spine_bench_rvv --benchmark_filter="$bench_filter" --benchmark_repetitions=3 \
-  --benchmark_out=reduce-max.json --benchmark_out_format=json
+  --benchmark_out=reduce.json --benchmark_out_format=json
 ```
 
-**预期结果**　`reduce-max.json` 中应有 `aggregate_name` 为 `median` 的记录。核对 `time_unit` 后比较 `real_time`，保持物理核、构建选项和输入形状一致。可用 QEMU 验证功能，计时请使用目标硬件。
+**预期结果**　`reduce.json` 中应有 `aggregate_name` 为 `median` 的记录。核对 `time_unit` 后比较 `real_time`，保持物理核、构建选项和输入形状一致。可用 QEMU 验证功能，计时请使用目标硬件。
 
 **在 K3 上检查 TCM 使用情况**　一起运行以下四个 FP16 卷积用例。
 
@@ -293,7 +289,7 @@ bench_filter='^bench_reduce_max_nc<RvvBackend, float>/c:64/n:128/'
   - `SPINE_KERNEL_ENABLE_RVV=ON`
   - `SPINE_KERNEL_ENABLE_IME1=ON`
   - `SPINE_KERNEL_ENABLE_IME2=ON`
-- **动态库**　默认生成静态库。二维接口移除了旧的逐元素和归一化工厂。使用动态库的程序需按新接口重新编译并链接到 `libspekernel.so.2`。<br>
+- **动态库**　默认生成静态库。归约、窗口和空间变换接口已更新。使用动态库的程序需按新接口重新编译并链接到 `libspekernel.so.3`。<br>
   `SPINE_KERNEL_BUILD_SHARED_LIB=OFF`
 - **单元测试**　[GoogleTest 测试目标](#单元测试googletest) 在主机上包含标量用例，在支持的 RISC-V 构建上额外包含后端用例。<br>
   `SPINE_KERNEL_BUILD_TEST=OFF`

@@ -1,199 +1,76 @@
-// SPDX-FileCopyrightText: Copyright (c) 2025 SpacemiT. All rights reserved.
+// SPDX-FileCopyrightText: Copyright (c) 2026 SpacemiT. All rights reserved.
 // SPDX-License-Identifier: MIT
+#include "spe_kernel_cxx.h"
+#include <benchmark/benchmark.h>
+#include <vector>
 
-#include "bench_backend_traits.h"
-#include "bench_util.h"
+namespace {
+using namespace mlir::speir::spekernel;
+using Op = spe_reduce_op;
 
-#include <chrono>
-
-static const std::vector<std::string> bench_reduce_arg_names     = { "out_size" };
-static const std::vector<std::string> bench_arg_reduce_arg_names = { "in_size" };
-
-template <typename Backend, typename in_type, mlir::speir::spekernel::spe_reduce_op op>
-void bench_reduce(benchmark::State & state) {
-    int64_t in_offset = 0, in_stride_0, out_offset = 0, out_stride_0, insize;
-    insize          = state.range(0);
-    int64_t outsize = 1;
-    if (op == mlir::speir::spekernel::spe_reduce_op::ReduceMinMax) {
-        outsize = 2;
+// Keep the 70 original Sum shapes, plus the row-parallel and strip boundaries.
+void Shapes(benchmark::internal::Benchmark * b) {
+    b->ArgNames({ "outputs", "length" });
+    for (int rows : { 8, 9, 16, 17, 32, 33, 128, 256, 1024, 2048 }) {
+        for (int width : { 16, 17, 32, 33, 64, 128, 1024 }) {
+            b->Args({ rows, width });
+        }
     }
-    in_stride_0  = sizeof(in_type);
-    out_stride_0 = in_stride_0;
-    benchmark::DoNotOptimize(insize);
+    for (int width : { 3, 65, 129, 257 }) {
+        b->Args({ 8, width });
+    }
+}
 
-    std::vector<in_type> in_tensor_values(insize);
-    std::vector<in_type> out_tensor_values(outsize);
-
-    auto core_info = Backend::GetCoreInfo();
-    auto self_func = mlir::speir::spekernel::get_spe_reduce_function(core_info.arch_info.value, typeid(in_type),
-                                                                     typeid(in_type), op);
-    self_func(in_tensor_values.data(), in_offset, in_stride_0, out_tensor_values.data(), out_offset, out_stride_0,
-              insize);
+template <auto fn, bool cn, Op op, class T = float, class O = T> void Run(benchmark::State & state) {
+    int64_t           c = state.range(0), n = state.range(1);
+    const int64_t     pitch = (cn ? n : c) * sizeof(T);
+    constexpr int64_t step  = sizeof(O) * (op == Op::ReduceMinMax ? 2 : 1);
+    std::vector<T>    input(c * n);
+    std::vector<O>    output(2 * c);
+    for (size_t i = 0; i < input.size(); ++i) {
+        input[i] = T(int(i % 31) - 15);
+    }
     for (auto _ : state) {
-        self_func(in_tensor_values.data(), in_offset, in_stride_0, out_tensor_values.data(), out_offset, out_stride_0,
-                  insize);
+        if constexpr (std::is_same_v<T, int8_t>) {
+            fn(input.data(), 0, { pitch, 1 }, output.data(), 0, { step, 1 }, c, n, .125f, 2, .25f, -1);
+        } else {
+            fn(input.data(), 0, { pitch, sizeof(T) }, output.data(), 0, { step, sizeof(O) }, c, n);
+        }
+        benchmark::ClobberMemory();
     }
-    double volume = insize * sizeof(int8_t);
-    state.counters["GBS"] =
-        benchmark::Counter(uint64_t(state.iterations()) * volume / (1024 * 1024 * 1024), benchmark::Counter::kIsRate);
+    state.SetItemsProcessed(state.iterations() * c * n);
 }
 
-static void bench_reduce_cases(benchmark::internal::Benchmark * b) {
-    b->ArgNames(bench_reduce_arg_names);
-    b->Args({ 1 });
-    b->Args({ 13 });
-    b->Args({ 256 });
-    b->Args({ 512 });
-    b->Args({ 1024 });
-    b->Args({ 1025 });
-}
-
-#if defined(BENCH_REGISTER_SCALAR)
-BENCHMARK_TEMPLATE(bench_reduce, ScalarBackend, float, mlir::speir::spekernel::spe_reduce_op::ReduceMax)
-    ->Apply(bench_reduce_cases)
-    ->UseRealTime();
-BENCHMARK_TEMPLATE(bench_reduce, ScalarBackend, float, mlir::speir::spekernel::spe_reduce_op::ReduceMin)
-    ->Apply(bench_reduce_cases)
-    ->UseRealTime();
-BENCHMARK_TEMPLATE(bench_reduce, ScalarBackend, float, mlir::speir::spekernel::spe_reduce_op::ReduceMinMax)
-    ->Apply(bench_reduce_cases)
-    ->UseRealTime();
-BENCHMARK_TEMPLATE(bench_reduce, ScalarBackend, float, mlir::speir::spekernel::spe_reduce_op::ReduceSum)
-    ->Apply(bench_reduce_cases)
-    ->UseRealTime();
-BENCHMARK_TEMPLATE(bench_reduce, ScalarBackend, float, mlir::speir::spekernel::spe_reduce_op::ReduceMean)
-    ->Apply(bench_reduce_cases)
-    ->UseRealTime();
-
-BENCHMARK_TEMPLATE(bench_reduce, ScalarBackend, _spe_fp16_, mlir::speir::spekernel::spe_reduce_op::ReduceMax)
-    ->Apply(bench_reduce_cases)
-    ->UseRealTime();
-BENCHMARK_TEMPLATE(bench_reduce, ScalarBackend, _spe_fp16_, mlir::speir::spekernel::spe_reduce_op::ReduceMin)
-    ->Apply(bench_reduce_cases)
-    ->UseRealTime();
-BENCHMARK_TEMPLATE(bench_reduce, ScalarBackend, _spe_fp16_, mlir::speir::spekernel::spe_reduce_op::ReduceMinMax)
-    ->Apply(bench_reduce_cases)
-    ->UseRealTime();
-BENCHMARK_TEMPLATE(bench_reduce, ScalarBackend, _spe_fp16_, mlir::speir::spekernel::spe_reduce_op::ReduceSum)
-    ->Apply(bench_reduce_cases)
-    ->UseRealTime();
-BENCHMARK_TEMPLATE(bench_reduce, ScalarBackend, _spe_fp16_, mlir::speir::spekernel::spe_reduce_op::ReduceMean)
-    ->Apply(bench_reduce_cases)
-    ->UseRealTime();
-#endif  // BENCH_REGISTER_SCALAR
-
-#if defined(BENCH_REGISTER_RVV)
-BENCHMARK_TEMPLATE(bench_reduce, RvvBackend, float, mlir::speir::spekernel::spe_reduce_op::ReduceMax)
-    ->Apply(bench_reduce_cases)
-    ->UseRealTime();
-BENCHMARK_TEMPLATE(bench_reduce, RvvBackend, float, mlir::speir::spekernel::spe_reduce_op::ReduceMin)
-    ->Apply(bench_reduce_cases)
-    ->UseRealTime();
-BENCHMARK_TEMPLATE(bench_reduce, RvvBackend, float, mlir::speir::spekernel::spe_reduce_op::ReduceMinMax)
-    ->Apply(bench_reduce_cases)
-    ->UseRealTime();
-BENCHMARK_TEMPLATE(bench_reduce, RvvBackend, float, mlir::speir::spekernel::spe_reduce_op::ReduceSum)
-    ->Apply(bench_reduce_cases)
-    ->UseRealTime();
-BENCHMARK_TEMPLATE(bench_reduce, RvvBackend, float, mlir::speir::spekernel::spe_reduce_op::ReduceMean)
-    ->Apply(bench_reduce_cases)
-    ->UseRealTime();
-
-BENCHMARK_TEMPLATE(bench_reduce, RvvBackend, _spe_fp16_, mlir::speir::spekernel::spe_reduce_op::ReduceMax)
-    ->Apply(bench_reduce_cases)
-    ->UseRealTime();
-BENCHMARK_TEMPLATE(bench_reduce, RvvBackend, _spe_fp16_, mlir::speir::spekernel::spe_reduce_op::ReduceMin)
-    ->Apply(bench_reduce_cases)
-    ->UseRealTime();
-BENCHMARK_TEMPLATE(bench_reduce, RvvBackend, _spe_fp16_, mlir::speir::spekernel::spe_reduce_op::ReduceMinMax)
-    ->Apply(bench_reduce_cases)
-    ->UseRealTime();
-BENCHMARK_TEMPLATE(bench_reduce, RvvBackend, _spe_fp16_, mlir::speir::spekernel::spe_reduce_op::ReduceSum)
-    ->Apply(bench_reduce_cases)
-    ->UseRealTime();
-BENCHMARK_TEMPLATE(bench_reduce, RvvBackend, _spe_fp16_, mlir::speir::spekernel::spe_reduce_op::ReduceMean)
-    ->Apply(bench_reduce_cases)
-    ->UseRealTime();
-
-// ArgReduce benchmark (correctness validation belongs in unit tests)
-template <typename Backend, typename in_type, mlir::speir::spekernel::spe_reduce_op op>
-void bench_arg_reduce(benchmark::State & state) {
-    int64_t in_offset = 0, out_offset = 0;
-    int64_t insize       = state.range(0);
-    int64_t in_stride_0  = sizeof(in_type);
-    int64_t out_stride_0 = sizeof(int64_t);
-    benchmark::DoNotOptimize(insize);
-
-    std::vector<in_type> in_tensor_values(insize);
-    for (int64_t i = 0; i < insize; ++i) {
-        int64_t value       = (i * 37 + 11) % 127 - 63;
-        in_tensor_values[i] = static_cast<in_type>(value);
-    }
-    std::vector<int64_t> out_values(1);
-
-    if (insize > 1) {
-        in_type target               = op == mlir::speir::spekernel::spe_reduce_op::ArgMax ? (in_type) 18 : (in_type) -18;
-        in_tensor_values[1]          = target;
-        in_tensor_values[insize - 1] = target;
-    }
-
-    auto core_info = Backend::GetCoreInfo();
-    auto self_func = mlir::speir::spekernel::get_spe_reduce_function(core_info.arch_info.value, typeid(in_type),
-                                                                     typeid(int64_t), op);
-
-    if (self_func == nullptr) {
-        state.SkipWithError("Arg reduce function is not available for this backend");
-        return;
-    }
-
-    for (auto _ : state) {
-        self_func(in_tensor_values.data(), in_offset, in_stride_0, out_values.data(), out_offset, out_stride_0, insize);
-        benchmark::DoNotOptimize(out_values.data());
-    }
-
-    double bytes = static_cast<double>(insize) * sizeof(in_type);
-    state.counters["GBS"] =
-        benchmark::Counter(state.iterations() * bytes / (1024.0 * 1024.0 * 1024.0), benchmark::Counter::kIsRate);
-}
-
-static void bench_arg_reduce_cases(benchmark::internal::Benchmark * b) {
-    b->ArgNames(bench_arg_reduce_arg_names);
-    b->Args({ 1 });
-    b->Args({ 8 });
-    b->Args({ 9 });
-    b->Args({ 16 });
-    b->Args({ 17 });
-    b->Args({ 32 });
-    b->Args({ 33 });
-    b->Args({ 128 });
-    b->Args({ 256 });
-    b->Args({ 512 });
-    b->Args({ 1024 });
-    b->Args({ 1025 });
-    b->Args({ 2048 });
-    b->Args({ 4096 });
-    b->Args({ 8192 });
-    b->Args({ 16384 });
-    b->Args({ 32768 });
-    b->Args({ 65536 });
-}
-
-BENCHMARK_TEMPLATE(bench_arg_reduce, RvvBackend, float, mlir::speir::spekernel::spe_reduce_op::ArgMax)
-    ->Apply(bench_arg_reduce_cases)
-    ->UseRealTime();
-BENCHMARK_TEMPLATE(bench_arg_reduce, RvvBackend, float, mlir::speir::spekernel::spe_reduce_op::ArgMin)
-    ->Apply(bench_arg_reduce_cases)
-    ->UseRealTime();
-BENCHMARK_TEMPLATE(bench_arg_reduce, RvvBackend, _spe_fp16_, mlir::speir::spekernel::spe_reduce_op::ArgMax)
-    ->Apply(bench_arg_reduce_cases)
-    ->UseRealTime();
-BENCHMARK_TEMPLATE(bench_arg_reduce, RvvBackend, _spe_fp16_, mlir::speir::spekernel::spe_reduce_op::ArgMin)
-    ->Apply(bench_arg_reduce_cases)
-    ->UseRealTime();
-BENCHMARK_TEMPLATE(bench_arg_reduce, RvvBackend, int8_t, mlir::speir::spekernel::spe_reduce_op::ArgMax)
-    ->Apply(bench_arg_reduce_cases)
-    ->UseRealTime();
-BENCHMARK_TEMPLATE(bench_arg_reduce, RvvBackend, int8_t, mlir::speir::spekernel::spe_reduce_op::ArgMin)
-    ->Apply(bench_arg_reduce_cases)
-    ->UseRealTime();
-#endif  // BENCH_REGISTER_RVV
+#define REGISTER_REDUCE(ns, layout, cn)                                                                           \
+    BENCHMARK_TEMPLATE(Run, ns::spe_reduce_##layout<float, float, Op::ReduceSum>, cn, Op::ReduceSum)              \
+        ->Name(#ns "/spe_reduce_" #layout "/sum")                                                                 \
+        ->Apply(Shapes);                                                                                          \
+    BENCHMARK_TEMPLATE(Run, ns::spe_reduce_##layout<float, float, Op::ReduceMean>, cn, Op::ReduceMean)            \
+        ->Name(#ns "/spe_reduce_" #layout "/mean")                                                                \
+        ->Args({ 16, 131 });                                                                                      \
+    BENCHMARK_TEMPLATE(Run, ns::spe_reduce_##layout<float, float, Op::ReduceL2>, cn, Op::ReduceL2)                \
+        ->Name(#ns "/spe_reduce_" #layout "/l2")                                                                  \
+        ->Args({ 16, 257 });                                                                                      \
+    BENCHMARK_TEMPLATE(Run, ns::spe_reduce_##layout<float, float, Op::ReduceMinMax>, cn, Op::ReduceMinMax)        \
+        ->Name(#ns "/spe_reduce_" #layout "/minmax")                                                              \
+        ->Args({ 16, 131 });                                                                                      \
+    BENCHMARK_TEMPLATE(Run, ns::spe_reduce_##layout<float, int64_t, Op::ArgMax>, cn, Op::ArgMax, float, int64_t)  \
+        ->Name(#ns "/spe_reduce_" #layout "/argmax")                                                              \
+        ->Args({ 16, 131 });                                                                                      \
+    BENCHMARK_TEMPLATE(Run, ns::spe_reduce_##layout<float, int64_t, Op::ArgMin>, cn, Op::ArgMin, float, int64_t)  \
+        ->Name(#ns "/spe_reduce_" #layout "/argmin")                                                              \
+        ->Args({ 16, 131 });                                                                                      \
+    BENCHMARK_TEMPLATE(Run, ns::spe_reduce_quantize_##layout<int8_t, int8_t, Op::ReduceMean>, cn, Op::ReduceMean, \
+                       int8_t)                                                                                    \
+        ->Name(#ns "/spe_reduce_quantize_" #layout "/mean")                                                       \
+        ->Args({ 16, 131 })
+#ifdef BENCH_REGISTER_SCALAR
+REGISTER_REDUCE(scalar, nc, false);
+REGISTER_REDUCE(scalar, cn, true);
+#endif
+#ifdef BENCH_REGISTER_RVV
+REGISTER_REDUCE(rvv, nc, false);
+REGISTER_REDUCE(rvv, cn, true);
+#endif
+#undef REGISTER_REDUCE
+}  // namespace

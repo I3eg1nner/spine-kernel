@@ -8,7 +8,7 @@
 
 ## 接口
 
-[spe_direct_conv2d_v2](#spe_direct_conv2d_v2) · [spe_direct_conv2d_quantize_v2](#spe_direct_conv2d_quantize_v2) · [spe_dwconv2d_nc](#spe_dwconv2d_nc) · [spe_dwconv_nc](#spe_dwconv_nc) · [spe_dwconv_nc_quantize_channel](#spe_dwconv_nc_quantize_channel)
+[spe_direct_conv2d_v2](#spe_direct_conv2d_v2) · [spe_direct_conv2d_quantize_v2](#spe_direct_conv2d_quantize_v2) · [深度卷积](#深度卷积工作区)
 
 ### spe_direct_conv2d_v2
 
@@ -76,243 +76,28 @@ auto conv = get_spe_direct_conv2d_quantize_function_v2<A,B,C>(
 
 每个 1×KW 输入段至少预留 `ceil(m/MB)+ceil((KW-1)/MB)` 个完整的 MC 块。IME1 的 5×5 S1 和 7×7 S2 每行至少预留 `ceil(m/(MB/SW))+1` 块，包含尾块预读。按真实容量填写行距。
 
-### spe_dwconv2d_nc
-
-[整行工作区容量](#深度卷积工作区) · [标量实现的初始化告警](#okf-012)
-
-**nn**　直调 `scalar`　工厂 `rvv → scalar`　`stable`、`unverified`
-
-> scalar 路径存在未初始化读取风险，先复核再用。
-
-**语义**　以通道为最内维，在已填充的输入平面上逐通道卷积。无额外边界填充。要求 `ih≥kh`、`iw≥kw`，输出高宽分别为 `floor((ih-kh)/stride_h)+1` 和 `floor((iw-kw)/stride_w)+1`。半精度输入使用 float 累加及所选偏置裁剪。int8 路径按通道加入列补偿、缩放和可选偏置，再量化输出。
-
-**调用约束**　`restricted`。输入、权重、输出的两项步长都按字节计，分别跨行和列。输入与权重的通道在各自像素内连续。`group>0`，`cin` 和 `cout` 必须能按组整分，每组输入通道数为正。输出指针每处理一个输入通道前进 `ratio=(cout/group)/(cin/group)` 个输出元素，要求比值为正整数。`ratio>1` 时单次调用只写每组间隔中的一个位置，其他位置须由调用者安排，不能假定自动生成所有倍增通道。
-
-**特化与陷阱**　公共头仅声明 scalar 直调。RVV 通过工厂选择，其半精度路径需要支持相应的向量半精度指令。`epilogue` 即使在 `NONE` 下也应为有效结构。`channel_start` 定位偏置及量化参数，输入、权重和输出的起点分别由自身字节偏移指定。RVV 部分大核半精度实现使用临时行缓冲，保守做法是每个工作线程提供能存放 `ow × cin` 个 float 的对齐空间，填写其字节数。scalar 的通道循环中存在局部索引自初始化问题，输出实际按 `ratio` 推进。Clang 对 25 个 scalar 实例都报告 `co` 自初始化。当前 Release 每个实例实测 54 个输出，合计 1,350 项和保护区均符合独立参考。保留静态风险，不能据此推断其他优化级别的行为。
-
-**查找示例**　`get_spe_dwconv2d_nc_function(0, typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 3, 3, 1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP)`。
-
-<details><summary>接口与模板参数 · get_spe_dwconv2d_nc_function</summary>
-
-```cpp
-// scalar
-template <typename in_type, typename weight_type, typename out_type, size_t kh, size_t kw,
-          size_t stride_h, size_t stride_w, size_t epilogue_type>
-void spe_dwconv2d_nc(void *in, int64_t in_offset, std::array<int64_t, 2> in_stride, void *weight,
-                     int64_t weight_offset, std::array<int64_t, 2> weight_stride, void *out,
-                     int64_t out_offset, std::array<int64_t, 2> out_stride, int64_t ih, int64_t iw,
-                     int64_t cin, int64_t cout, int64_t group, int64_t channel_start, void *epilogue);
-
-// mlir::speir::spekernel
-spe_dwconv2d_nc_function_def
-get_spe_dwconv2d_nc_function(const uint64_t march, const std::type_info &in_type,
-                             const std::type_info &weight_type, const std::type_info &out_type,
-                             const size_t kh, const size_t kw, const size_t stride_h,
-                             const size_t stride_w, const size_t epilogue_type);
-
-// 工厂返回的可调用类型
-using spe_dwconv2d_nc_function_def = std::function<void(
-    void *in, int64_t in_offset, std::array<int64_t, 2> in_stride, void *weight, int64_t weight_offset,
-    std::array<int64_t, 2> weight_stride, void *out, int64_t out_offset,
-    std::array<int64_t, 2> out_stride, int64_t ih, int64_t iw, int64_t cin, int64_t cout, int64_t group,
-    int64_t channel_start, void *epilogue)>;
-```
-
-</details>
-
-<details><summary>工厂查找参数与状态（48 组后端条件）</summary>
-
-省略首参 `march`。其余参数依次为 `in_type, weight_type, out_type, kh, kw, stride_h, stride_w, epilogue_type`。
-
-| 查找参数 | 登记后端 | 状态 | 登记编号 |
-| --- | --- | --- | --- |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 1, 1, 1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP` | scalar | `unverified` | `#1233` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 3, 3, 1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP` | scalar | `unverified` | `#1234` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 3, 3, 2, 2, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP` | scalar | `unverified` | `#1235` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 5, 5, 1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP` | scalar | `unverified` | `#1236` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 5, 5, 2, 2, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP` | scalar | `unverified` | `#1237` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 7, 7, 1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP` | scalar | `unverified` | `#1238` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 7, 7, 2, 2, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP` | scalar | `unverified` | `#1239` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 11, 11, 1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP` | scalar | `unverified` | `#1240` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 11, 11, 2, 2, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP` | scalar | `unverified` | `#1241` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 3, 3, 1, 1, EPILOGUE_TYPE_NONE` | scalar | `unverified` | `#1242` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 3, 3, 2, 2, EPILOGUE_TYPE_NONE` | scalar | `unverified` | `#1243` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 5, 5, 1, 1, EPILOGUE_TYPE_NONE` | scalar | `unverified` | `#1244` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 5, 5, 2, 2, EPILOGUE_TYPE_NONE` | scalar | `unverified` | `#1245` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 7, 7, 1, 1, EPILOGUE_TYPE_NONE` | scalar | `unverified` | `#1246` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 7, 7, 2, 2, EPILOGUE_TYPE_NONE` | scalar | `unverified` | `#1247` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 11, 11, 1, 1, EPILOGUE_TYPE_NONE` | scalar | `unverified` | `#1248` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 11, 11, 2, 2, EPILOGUE_TYPE_NONE` | scalar | `unverified` | `#1249` |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), 3, 3, 1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar | `unverified` | `#1250` |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), 3, 3, 2, 2, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar | `unverified` | `#1251` |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), 5, 5, 1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar | `unverified` | `#1252` |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), 5, 5, 2, 2, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar | `unverified` | `#1253` |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), 7, 7, 1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar | `unverified` | `#1254` |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), 7, 7, 2, 2, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar | `unverified` | `#1255` |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), 11, 11, 1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar | `unverified` | `#1256` |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), 11, 11, 2, 2, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar | `unverified` | `#1257` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 1, 1, 1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP` | rvv | `stable` | `#1258` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 3, 3, 1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP` | rvv | `stable` | `#1259` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 3, 3, 2, 2, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP` | rvv | `stable` | `#1260` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 5, 5, 1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP` | rvv | `stable` | `#1261` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 5, 5, 2, 2, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP` | rvv | `stable` | `#1262` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 7, 7, 1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP` | rvv | `stable` | `#1263` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 7, 7, 2, 2, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP` | rvv | `stable` | `#1264` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 11, 11, 1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP` | rvv | `stable` | `#1265` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 11, 11, 2, 2, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP` | rvv | `stable` | `#1266` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 3, 3, 1, 1, EPILOGUE_TYPE_NONE` | rvv | `stable` | `#1267` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 3, 3, 2, 2, EPILOGUE_TYPE_NONE` | rvv | `stable` | `#1268` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 5, 5, 1, 1, EPILOGUE_TYPE_NONE` | rvv | `stable` | `#1269` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 5, 5, 2, 2, EPILOGUE_TYPE_NONE` | rvv | `stable` | `#1270` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 7, 7, 1, 1, EPILOGUE_TYPE_NONE` | rvv | `stable` | `#1271` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 7, 7, 2, 2, EPILOGUE_TYPE_NONE` | rvv | `stable` | `#1272` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 11, 11, 1, 1, EPILOGUE_TYPE_NONE` | rvv | `stable` | `#1273` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), 11, 11, 2, 2, EPILOGUE_TYPE_NONE` | rvv | `stable` | `#1274` |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), 3, 3, 1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | rvv | `stable` | `#1275` |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), 3, 3, 2, 2, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | rvv | `stable` | `#1276` |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), 5, 5, 1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | rvv | `stable` | `#1277` |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), 5, 5, 2, 2, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | rvv | `stable` | `#1278` |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), 7, 7, 1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | rvv | `stable` | `#1279` |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), 7, 7, 2, 2, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | rvv | `stable` | `#1280` |
-
-</details>
-
-### spe_dwconv_nc
-
-[通道起点与工作区容量](#深度卷积工作区)
-
-**nn**　直调 `scalar、rvv`　工厂 `rvv → scalar`　`stable`
-
-**语义**　调用者提供窗口内各位置的输入、权重指针数组和初始掩码。每个输出像素沿 `kernel_elements` 个位置逐通道累加，加入可选的 float 偏置后按浮点界限裁剪。掩码小于 0 或不小于 `mask_max` 时读取 `pad_val`。处理下一个像素时每个掩码增加 `input_increment`。
-
-**调用约束**　`restricted`。`in`、`kernel` 和 `in_mask` 均至少有 `kernel_elements` 项，元素数为正。即使位置被掩码挡住，仍须提供合法的指针条目。每个输入和权重指针分别加统一字节偏移，通道连续。`kernel_stride_0` 不承担逐核取址，权重位置由 `kernel[j]` 给出。相邻输出像素使输入地址前进 `in_stride_0 × input_increment` 字节，输出前进 `out_stride_0 × output_increment` 字节。`channel_start` 以元素计，用于索引填充值数组和偏置，二者非空时需覆盖到 `channel_start+channels`。
-
-**特化与陷阱**　`epilogue` 和 `pad_val` 必填。工厂为同类型 float 或半精度输入输出注册 `kb=9`。精确匹配失败后会忽略 `kb` 再查，因此请求 25 也可能得到按 9 个核位置分段累加的函数。请核对返回目标，传入实际 `kernel_elements`。工作区按线程分配，跨 scalar 和 RVV 复用时至少提供 `(channel_start+channels) × sizeof(float)` 字节，按 float 对齐。标量工作区从首元素开始，RVV 另加 `channel_start`。
-
-**查找示例**　`get_spe_dwconv_nc_function(0, typeid(float), typeid(float), 9, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP)`。
-
-<details><summary>接口与模板参数 · get_spe_dwconv_nc_function</summary>
-
-```cpp
-// scalar, rvv
-template <typename in_type, typename out_type, size_t kb, size_t epilogue_type>
-void spe_dwconv_nc(const void **in, int64_t in_offset, int64_t in_stride_0, const int64_t *in_mask,
-                   int64_t mask_max, void *pad_val, const void **kernel, int64_t kernel_offset,
-                   int64_t kernel_stride_0, void *out, int64_t out_offset, int64_t out_stride_0,
-                   int64_t output_pixels, int64_t channels, int64_t kernel_elements,
-                   int64_t input_increment, int64_t output_increment, int64_t channel_start,
-                   void *epilogue);
-
-// mlir::speir::spekernel
-spe_dwconv_nc_function_def get_spe_dwconv_nc_function(const uint64_t march,
-                                                      const std::type_info &in_type,
-                                                      const std::type_info &out_type, const size_t kb,
-                                                      const size_t epilogue_type);
-
-// 工厂返回的可调用类型
-using spe_dwconv_nc_function_def = std::function<void(
-    const void **in, int64_t in_offset, int64_t in_stride_0, const int64_t *in_mask, int64_t mask_max,
-    void *pad_val, const void **kernel, int64_t kernel_offset, int64_t kernel_stride_0, void *out,
-    int64_t out_offset, int64_t out_stride_0, int64_t output_pixels, int64_t channels,
-    int64_t kernel_elements, int64_t input_increment, int64_t output_increment, int64_t channel_start,
-    void *epilogue)>;
-```
-
-</details>
-
-<details><summary>工厂查找参数与状态（4 组后端条件）</summary>
-
-省略首参 `march`。其余参数依次为 `in_type, out_type, kb, epilogue_type`。
-
-| 查找参数 | 登记后端 | 状态 | 登记编号 |
-| --- | --- | --- | --- |
-| `typeid(float), typeid(float), 9, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP` | scalar、rvv | `stable` | `#1281`、`#1283` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), 9, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP` | scalar、rvv | `stable` | `#1282`、`#1284` |
-
-</details>
-
-### spe_dwconv_nc_quantize_channel
-
-[量化参数与工作区容量](#深度卷积工作区) · [25 路裁剪](#okf-013) · [49 路通道起点](#okf-014)
-
-**nn**　直调 `scalar、rvv`　工厂 `rvv → scalar`　`stable`、`unverified`
-
-> RVV 的 25、49 路 int8 特化未应用自定义裁剪上限，舍入顺序与 scalar 不同。49 路另有非零通道起点的偏置和填充问题。
-
-**语义**　按窗口指针数组做 int8 逐通道点积和 int32 累加。scalar 先加 `MMT4D.cols_sum`，再乘 `ReQuantAndDeQuant.scale` 并加可选 float 偏置。int8 输出执行 `nearbyintf`、加零点和整数裁剪。float 输出直接存储缩放加偏置的结果，标量路径未执行浮点裁剪。
-
-**调用约束**　`restricted`。`in`、`kernel`、`in_mask` 各提供 `kernel_elements` 项。每个指针对应连续的通道数据，输入、权重和输出使用各自的字节偏移。与 `spe_dwconv_nc` 一样，输入和输出分别按字节步长乘像素增量推进，掩码按 `input_increment` 推进。权重按指针数组定位。提供有效的填充值数组、后处理结构、逐通道缩放和列补偿。`channel_start` 以元素计。分配对齐且线程独占的 int32 工作区。
-
-**特化与陷阱**
-
-- int8 输出注册 `kb=9、25、49`，float 输出注册 `kb=9`，两类工厂均可能忽略未命中的 `kb` 回退到 9。传入实际窗口大小。RVV 的 25、49 特化使用固定数组，`kernel_elements` 必须等于对应 `kb`。
-- RVV 的 25、49 路径按 `tls_scratch_buffer_size / sizeof(int32_t) / channels` 计算每块像素数。要求 `channels>0` 且工作区及所报字节数至少为 `channels × sizeof(int32_t)`，否则可能除零或使循环不能前进。两条路径在转整数前加零点，窄化时饱和到 int8，不能依赖自定义窄裁剪区间。
-- RVV 的 49 特化按 `channel_start` 推进缩放及列补偿，填充值和偏置从所传首元素开始。跨后端优先使用 `channel_start=0`，切片时统一调整数据、填充值和各参数的基址。非零起点须额外验证。
-
-**查找示例**　`get_spe_dwconv_nc_quantize_channel_function(0, typeid(int8_t), typeid(int8_t), 9, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT)`。
-
-**裁剪限制**　RVV 的 25 路和 49 路 int8 输出在转整数前加零点，饱和窄化不等于应用任意给定的 MinMaxClip 区间。K3 实测全 1 点积，上限为 3 时仍输出 25 和 49。点积为 1、比例为 0.5、输出零点为 1 时，scalar 得 1，RVV 得 2。49 路传 `channel_start=1`，分别用偏置和填充值区分通道，两组均得到 `[49,50,51]`，参考为 `[50,51,52]`。
-
-<details><summary>接口与模板参数 · get_spe_dwconv_nc_quantize_channel_function</summary>
-
-```cpp
-// scalar, rvv
-template <typename in_type, typename out_type, size_t kb, size_t epilogue_type>
-void spe_dwconv_nc_quantize_channel(const void **in, int64_t in_offset, int64_t in_stride_0,
-                                    const int64_t *in_mask, int64_t mask_max, void *pad_val,
-                                    const void **kernel, int64_t kernel_offset, int64_t kernel_stride_0,
-                                    void *out, int64_t out_offset, int64_t out_stride_0,
-                                    int64_t output_pixels, int64_t channels, int64_t kernel_elements,
-                                    int64_t input_increment, int64_t output_increment,
-                                    int64_t channel_start, void *epilogue);
-
-// mlir::speir::spekernel
-spe_dwconv_nc_quantize_channel_function_def
-get_spe_dwconv_nc_quantize_channel_function(const uint64_t march, const std::type_info &in_type,
-                                            const std::type_info &out_type, const size_t kb,
-                                            const size_t epilogue_type);
-
-// 工厂返回的可调用类型
-using spe_dwconv_nc_quantize_channel_function_def = std::function<void(
-    const void **in, int64_t in_offset, int64_t in_stride_0, const int64_t *in_mask, int64_t mask_max,
-    void *pad_val, const void **kernel, int64_t kernel_offset, int64_t kernel_stride_0, void *out,
-    int64_t out_offset, int64_t out_stride_0, int64_t output_pixels, int64_t channels,
-    int64_t kernel_elements, int64_t input_increment, int64_t output_increment, int64_t channel_start,
-    void *epilogue)>;
-```
-
-</details>
-
-<details><summary>工厂查找参数与状态（8 组后端条件）</summary>
-
-省略首参 `march`。其余参数依次为 `in_type, out_type, kb, epilogue_type`。
-
-| 查找参数 | 登记后端 | 状态 | 登记编号 |
-| --- | --- | --- | --- |
-| `typeid(int8_t), typeid(int8_t), 9, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、rvv | `stable` | `#1285`、`#1289` |
-| `typeid(int8_t), typeid(int8_t), 25, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar | `stable` | `#1286` |
-| `typeid(int8_t), typeid(int8_t), 49, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar | `stable` | `#1287` |
-| `typeid(int8_t), typeid(float), 9, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、rvv | `stable` | `#1288`、`#1292` |
-| `typeid(int8_t), typeid(int8_t), 25, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | rvv | `unverified` | `#1290` |
-| `typeid(int8_t), typeid(int8_t), 49, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | rvv | `unverified` | `#1291` |
-
-</details>
 
 ## 深度卷积工作区
 
-在[后处理参数](INDEX.md#后处理)中填写 `tls_scratch_buffer` 的地址、`tls_scratch_buffer_size` 的实际字节数以及所需的裁剪和零点字段。
+调用方按 [Pool2D 行表规则](pool_resize.md#池化与插值工作区)准备行指针表，并按当前输入通道块定位权重、输出和参数。空行或越过有效列的采样点取 pad 对应的通道值，空 pad 指针表示零。`cin` 为当前有效通道数，范围是 1 至 NB，末块只写有效输出。调用间共享的数据只读。
 
-设 `C=channels`，`S=channel_start` 以元素计，`K=kernel_elements`。以下的 pad 指 `pad_val`，须事先按输入类型逐项填好。
+### spe_conv2d_dw_pack_weight
 
-| 入口 | 每线程临时区 | 另备输入和参数 |
-| --- | --- | --- |
-| [`spe_dwconv_nc`](#spe_dwconv_nc) | FP16 和 float 均建议 `S+C` 个 float，`4*(S+C)` 字节 | pad 和可选 float 偏置各覆盖 `S+C` 项 |
-| [`spe_dwconv_nc_quantize_channel`](#spe_dwconv_nc_quantize_channel) | int8 或 float 输出均按至少 C 个 int32_t 分配，`4*C` 字节 | int8 pad、逐通道比例、列补偿和可选偏置各覆盖 `S+C` 项，见下方起点限制 |
-| [`spe_dwconv2d_nc`](#spe_dwconv2d_nc) | 保守上界为 `ow*cin` 个 float，`4*ow*cin` 字节 | 预填充的输入平面，无窗口指针表。偏置和逐通道参数按起点另算 |
+### spe_conv2d_gdw_pack_weight
 
-- 两种窗口式深度卷积各备 K 个输入指针、K 个权重指针和 K 个 int64_t 掩码。输入、输出每像素分别推进 `stride_0*increment` 字节，像素内通道连续。
-- 浮点窗口深度卷积的 [scalar](../../src/scalar/spe_dwconv_nc.cc#L34) 从第 0 槽开始，[RVV](../../src/rvv/spe_dwconv_nc_f16_k9.cc#L41) 另加 S。量化版本从第 0 槽开始。[RVV 的 25 路](../../src/rvv/spe_dwconv_nc_quantize_channel.cc#L389)和[49 路](../../src/rvv/spe_dwconv_nc_quantize_channel.cc#L619)用 `size/4/C` 整除得到每批像素数。C 必须为正，少于一组会使步长为零。C=13 时 52 字节一组，208 字节四组。按实际分配如实填写。两条路径要求 K 等于实际特化核数，均有已知数值问题。49 路的 pad 和偏置从首项读，比例和列补偿加 S。跨后端建议 S=0 并统一移动各数组基址。
-- 二维深度卷积要求 `iw>=kw`，`ow=floor((iw-kw)/stride_w)+1`。[RVV 大核 FP16](../../src/rvv/spe_dwconv2d_nc.cc#L303) 在列间按一个向量通道块的 float 数推进，分行和通道块复用。块长至多 cin，所以用整行预算。此值是选路前的建议量，不代表每个 int8 或小核实现都要用到整行。
+两个打包入口都由 scalar 提供。DW 将 `[IC,KH,KW]` 转为 `[ceil(IC/NB),KH,KW,NB]`。GDW 将 `[IC*mult,KH,KW]` 转为 `[ceil(IC/NB),KH,KW,mult,NB]`，mult 为 2 或 4。尾块补零。打包和计算必须选择相同的 NB、mult 和数据类型。
+
+### spe_conv2d_dw_nc
+
+### spe_conv2d_dw_nc_common
+
+固定入口的模板参数为 T、NB、KH、KW、SH、SW、DH、DW、后处理。通用入口将六个几何参数放在输出步长之后，支持非对称窗口和膨胀。固定几何、NB 清单见[实例定义](../../src/spe_depthwise_common.h)。RVV 的 NB 不得超过 `min(128,2*VLEN/元素位宽)`。大于硬件容量时改用匹配的较小分块或 scalar。
+
+### spe_conv2d_gdw_nc
+
+模板参数为 T、NB、mult、后处理。运行时传窗口高宽、步幅和膨胀。RVV 通道上限为 `min(VLEN/16,32)`（FP32）或 `min(VLEN/16,64)`（FP16、INT8）。输出交错排列，每个输入通道对应连续 mult 项，输出列距须能容纳 `cin*mult` 项。
+
+浮点 DW 和 GDW 使用 `EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP`。INT8 使用 `EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT`，提供逐输出通道比例、可选偏置和补偿、输出零点及裁剪范围。GDW 的比例和偏置按输出顺序，补偿按 `[mult,NB]`。完整示例见[权重布局到计算验证](../../tests/unit-tests/common/test_spatial_transform.cc)。
 
 ## 直接卷积的物理容量
 
@@ -457,18 +242,6 @@ int main() {
 ### OKF-011
 
 **已修正的 HP 输出偏移。** scalar 和 IME1 3×3 S1 的 HP 半精度输出按元素定位第 N 个通道。测试 `Ime1DirectConv2dHpRequant.WritesAllFp16ChannelsAcrossBlocks` 使用独立逐列偏置和输出保护区验证第二、第三个块。
-
-### OKF-012
-
-**scalar DWConv2D 存在自初始化告警。** [DWConv2D](#spe_dwconv2d_nc) 的键 1233–1257 均有 [`co` 自初始化](../../src/scalar/spe_dwconv2d_nc.cc#L81)告警。输出空间 2×3、3 个输入通道，倍率 1 和 2，每个实例共 54 个输出及保护区在 Release 下通过。保留源码风险。更换编译器或优化选项时，用非零偏移和独立参考复测。
-
-### OKF-013
-
-**RVV 25 路量化深度卷积的裁剪和舍入有偏差。** [量化深度卷积](#spe_dwconv_nc_quantize_channel)键 1290 的全 1 点积设上限 3 仍得 25。点积 1、比例 0.5、输出零点 1 时 scalar 得 1，RVV 得 2。需要窄裁剪或与 scalar 一致的舍入时用已验证的 scalar 实现。另核对[工作区](#深度卷积工作区)。
-
-### OKF-014
-
-**RVV 49 路量化深度卷积还受通道起点影响。** [量化深度卷积](#spe_dwconv_nc_quantize_channel)键 1291 同样未应用上限 3，舍入与 scalar 不同。通道起点为 1 时，递增偏置和填充值两组均得 `[49,50,51]`，期望 `[50,51,52]`。只将起点改为 0 仍有裁剪和舍入差异。上述场景选已核实的 scalar 路径。
 
 ### OKF-015
 

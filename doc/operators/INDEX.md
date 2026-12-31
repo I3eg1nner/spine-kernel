@@ -1,12 +1,12 @@
 # spine-kernel 接口索引
 
-**OpenKernelFormat 0.3**　主库 · C++17 · 71 个内核名
+**OpenKernelFormat 0.3**　主库 · C++17 · 75 个内核名
 
 [按需求选算子](#常用需求) · [按名称查接口](#专题导航) · [最小调用](#最小调用) · [13 个完整示例](#完整示例)
 
 [调用约定](#调用约定) · [工作区容量](#工作区容量) · [已知限制](#已知限制) · [构建与 K3 实测](#构建与验证) · [条目模板](TEMPLATE.md) · [使用指南](../SKILL.md)
 
-本页收录 `mlir::speir::spekernel` 的接口。逐元素、量化、Softmax 和行归一化直接使用后端模板，见[二维接口迁移](#二维接口迁移)。
+本页收录 `mlir::speir::spekernel` 的接口。工厂和直调模板的选择方式见[二维接口迁移](#二维接口迁移)。
 
 在专题内展开“接口与模板参数”和“工厂查找参数与状态”。表中省略首参 [`march`](#架构与选择)，按顺序核对其余参数。V2 直调视图与工厂返回函数的原始指针参数见 [V2 适配器](#v2-视图和适配器)。
 
@@ -18,14 +18,14 @@
 | --- | ---: | ---: | ---: | ---: | ---: |
 | [逐元素与量化](#逐元素与量化) · [专题](pointwise.md) | 9 | 9 | 9 | 0 | 0 |
 | [访存与重排](#访存与重排) · [专题](memory.md) | 9 | 9 | 4 | 0 | 5 |
-| [规约](#规约) · [专题](reduce.md) | 14 | 14 | 8 | 0 | 0 |
-| [归一化与旋转位置编码](#归一化与旋转位置编码) · [专题](normalization.md) | 7 | 7 | 6 | 0 | 0 |
-| [池化与插值](#池化与插值) · [专题](pool_resize.md) | 5 | 5 | 5 | 0 | 0 |
+| [规约](#规约) · [专题](reduce.md) | 4 | 4 | 4 | 0 | 0 |
+| [归一化与旋转位置编码](#归一化与旋转位置编码) · [专题](normalization.md) | 7 | 7 | 7 | 0 | 0 |
+| [池化与插值](#池化与插值) · [专题](pool_resize.md) | 12 | 12 | 12 | 0 | 0 |
 | [打包与解包](#打包与解包) · [专题](pack.md) | 8 | 7 | 5 | 0 | 7 |
-| [图像展开与还原](#图像展开与还原) · [专题](image_transform.md) | 6 | 6 | 4 | 0 | 4 |
+| [图像展开与还原](#图像展开与还原) · [专题](image_transform.md) | 11 | 11 | 9 | 0 | 4 |
 | [矩阵乘与量化](#矩阵乘与量化) · [专题](matrix.md) | 8 | 8 | 2 | 3 | 7 |
-| [直接卷积与深度卷积](#直接卷积与深度卷积) · [专题](convolution.md) | 5 | 5 | 3 | 1 | 2 |
-| 合计 | 71 | 70 | 46 | 4 | 25 |
+| [直接卷积与深度卷积](#直接卷积与深度卷积) · [专题](convolution.md) | 7 | 7 | 3 | 1 | 2 |
+| 合计 | 75 | 74 | 55 | 4 | 25 |
 
 后端列按工厂候选或无工厂接口的直调后端计数。同一接口可有多个后端。可用类型和操作以具体实例为准。
 
@@ -61,20 +61,10 @@
 
 | 内核 | 工厂 | 直调声明 | 工厂候选顺序 | 涉及状态 |
 | --- | --- | --- | --- | --- |
-| [`spe_reduce`](reduce.md#spe_reduce) | `get_spe_reduce_function` | scalar、rvv | rvv → scalar | `stable` |
-| [`spe_reduce_L2_cn`](reduce.md#spe_reduce_l2_cn) | `get_spe_reduce_L2_cn_function` | scalar | scalar | `stable` |
-| [`spe_reduce_L2_nc`](reduce.md#spe_reduce_l2_nc) | `get_spe_reduce_L2_nc_function` | scalar、rvv | scalar | `stable`、`experimental` |
-| [`spe_reduce_avg_cn`](reduce.md#spe_reduce_avg_cn) | `get_spe_reduce_avg_cn_function` | scalar | scalar | `stable`、`unverified` |
-| [`spe_reduce_avg_cn_quantize_single`](reduce.md#spe_reduce_avg_cn_quantize_single) | `get_spe_reduce_avg_cn_quantize_single_function` | scalar | scalar | `stable` |
-| [`spe_reduce_avg_nc`](reduce.md#spe_reduce_avg_nc) | `get_spe_reduce_avg_nc_function` | scalar、rvv | rvv → scalar | `stable`、`unverified` |
-| [`spe_reduce_avg_nc_quantize_channel`](reduce.md#spe_reduce_avg_nc_quantize_channel) | `get_spe_reduce_avg_nc_quantize_channel_function` | scalar、rvv | rvv → scalar | `unverified` |
-| [`spe_reduce_avg_nc_quantize_single`](reduce.md#spe_reduce_avg_nc_quantize_single) | `get_spe_reduce_avg_nc_quantize_single_function` | scalar、rvv | rvv → scalar | `stable` |
-| [`spe_reduce_max_cn`](reduce.md#spe_reduce_max_cn) | `get_spe_reduce_max_cn_function` | scalar、rvv | rvv → scalar | `stable` |
-| [`spe_reduce_max_nc`](reduce.md#spe_reduce_max_nc) | `get_spe_reduce_max_nc_function` | scalar、rvv | rvv → scalar | `stable` |
-| [`spe_reduce_sum_cn`](reduce.md#spe_reduce_sum_cn) | `get_spe_reduce_sum_cn_function` | scalar | scalar | `stable`、`unverified` |
-| [`spe_reduce_sum_cn_quantize_single`](reduce.md#spe_reduce_sum_cn_quantize_single) | `get_spe_reduce_sum_cn_quantize_single_function` | scalar | scalar | `stable` |
-| [`spe_reduce_sum_nc`](reduce.md#spe_reduce_sum_nc) | `get_spe_reduce_sum_nc_function` | scalar、rvv | rvv → scalar | `stable`、`unverified` |
-| [`spe_reduce_sum_nc_quantize_single`](reduce.md#spe_reduce_sum_nc_quantize_single) | `get_spe_reduce_sum_nc_quantize_single_function` | scalar、rvv | rvv → scalar | `stable` |
+| [`spe_reduce_nc`](reduce.md#spe_reduce_nc) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_reduce_cn`](reduce.md#spe_reduce_cn) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_reduce_quantize_nc`](reduce.md#spe_reduce_quantize_nc) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_reduce_quantize_cn`](reduce.md#spe_reduce_quantize_cn) | — | scalar、rvv | 直调 | 显式实例 |
 
 ### 归一化与旋转位置编码
 
@@ -86,17 +76,24 @@
 | [`spe_rms_norm_nc`](normalization.md#spe_rms_norm_nc) | — | scalar、rvv | 直调 | 显式实例 |
 | [`spe_simplified_layer_norm_nc`](normalization.md#spe_simplified_layer_norm_nc) | — | scalar、rvv | 直调 | 显式实例 |
 | [`spe_skip_simplified_layer_norm_nc`](normalization.md#spe_skip_simplified_layer_norm_nc) | — | scalar、rvv | 直调 | 显式实例 |
-| [`spe_rotary_embedding_hd`](normalization.md#spe_rotary_embedding_hd) | `get_spe_rotary_embedding_hd_function` | scalar | scalar | `stable` |
+| [`spe_rotary_non_interleaved`](normalization.md#spe_rotary_non_interleaved) | — | scalar、rvv | 直调 | 显式实例 |
 
 ### 池化与插值
 
 | 内核 | 工厂 | 直调声明 | 工厂候选顺序 | 涉及状态 |
 | --- | --- | --- | --- | --- |
-| [`spe_avgpool_nc`](pool_resize.md#spe_avgpool_nc) | `get_spe_avgpool_nc_function` | scalar、rvv | rvv → scalar | `stable` |
-| [`spe_avgpool_nc_quantize_single`](pool_resize.md#spe_avgpool_nc_quantize_single) | `get_spe_avgpool_nc_quantize_single_function` | scalar、rvv | rvv → scalar | `stable` |
-| [`spe_maxpool_nc`](pool_resize.md#spe_maxpool_nc) | `get_spe_maxpool_nc_function` | scalar、rvv | rvv → scalar | `stable` |
-| [`spe_resize_linear_nc`](pool_resize.md#spe_resize_linear_nc) | `get_spe_resize_linear_nc_function` | scalar、rvv | rvv → scalar | `stable` |
-| [`spe_resize_nearest_nc`](pool_resize.md#spe_resize_nearest_nc) | `get_spe_resize_nearest_nc_function` | scalar、rvv | rvv → scalar | `stable` |
+| [`spe_pool2d_avg_nc`](pool_resize.md#spe_pool2d_avg_nc) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_pool2d_max_nc`](pool_resize.md#spe_pool2d_max_nc) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_pool2d_avg_quantize_nc`](pool_resize.md#spe_pool2d_avg_quantize_nc) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_poolnd_max_nc`](pool_resize.md#spe_poolnd_max_nc) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_poolnd_avg_nc`](pool_resize.md#spe_poolnd_avg_nc) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_poolnd_avg_quantize_nc`](pool_resize.md#spe_poolnd_avg_quantize_nc) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_resize1d_linear_nc`](pool_resize.md#spe_resize1d_linear_nc) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_resize1d_nearest_nc`](pool_resize.md#spe_resize1d_nearest_nc) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_resize2d_linear_nc`](pool_resize.md#spe_resize2d_linear_nc) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_resize2d_nearest_nc`](pool_resize.md#spe_resize2d_nearest_nc) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_resize3d_linear_nc`](pool_resize.md#spe_resize3d_linear_nc) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_resize3d_nearest_nc`](pool_resize.md#spe_resize3d_nearest_nc) | — | scalar、rvv | 直调 | 显式实例 |
 
 ### 打包与解包
 
@@ -115,7 +112,12 @@
 
 | 内核 | 工厂 | 直调声明 | 工厂候选顺序 | 涉及状态 |
 | --- | --- | --- | --- | --- |
-| [`spe_col2im_nwc`](image_transform.md#spe_col2im_nwc) | `get_spe_col2im_nwc_function` | scalar、rvv | rvv → scalar | `stable` |
+| [`spe_im2col_2d_nc`](image_transform.md#spe_im2col_2d_nc) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_im2col_2d_nc_common`](image_transform.md#spe_im2col_2d_nc_common) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_col2im_2d_nc`](image_transform.md#spe_col2im_2d_nc) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_col2im_2d_nc_common`](image_transform.md#spe_col2im_2d_nc_common) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_conv2d_transpose_finalize`](image_transform.md#spe_conv2d_transpose_finalize) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_conv2d_transpose_finalize_quantize`](image_transform.md#spe_conv2d_transpose_finalize_quantize) | — | scalar、rvv | 直调 | 显式实例 |
 | [`spe_im2col`](image_transform.md#spe_im2col) | `get_spe_im2col_function` | scalar、rvv | rvv → scalar | `stable`、`unverified` |
 | [`spe_im2col_pack_2d`](image_transform.md#spe_im2col_pack_2d) | `get_spe_im2col_pack_2d_function` | scalar、rvv、ime2 | ime2 → rvv → scalar | `stable` |
 | [`spe_im2col_pack_2d_v2`](image_transform.md#spe_im2col_pack_2d_v2) | `get_spe_im2col_pack_2d_function_v2` | scalar、rvv、ime2 | ime2 → rvv → scalar | `stable` |
@@ -141,9 +143,11 @@
 | --- | --- | --- | --- | --- |
 | [`spe_direct_conv2d_v2`](convolution.md#spe_direct_conv2d_v2) | `get_spe_direct_conv2d_function_v2` | scalar、ime2 | ime2 → scalar | `stable` |
 | [`spe_direct_conv2d_quantize_v2`](convolution.md#spe_direct_conv2d_quantize_v2) | `get_spe_direct_conv2d_quantize_function_v2` | scalar、ime1、ime2 | ime2 → ime1 → scalar | `stable`、`unverified` |
-| [`spe_dwconv2d_nc`](convolution.md#spe_dwconv2d_nc) | `get_spe_dwconv2d_nc_function` | scalar | rvv → scalar | `stable`、`unverified` |
-| [`spe_dwconv_nc`](convolution.md#spe_dwconv_nc) | `get_spe_dwconv_nc_function` | scalar、rvv | rvv → scalar | `stable` |
-| [`spe_dwconv_nc_quantize_channel`](convolution.md#spe_dwconv_nc_quantize_channel) | `get_spe_dwconv_nc_quantize_channel_function` | scalar、rvv | rvv → scalar | `stable`、`unverified` |
+| [`spe_conv2d_dw_nc`](convolution.md#spe_conv2d_dw_nc) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_conv2d_dw_nc_common`](convolution.md#spe_conv2d_dw_nc_common) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_conv2d_gdw_nc`](convolution.md#spe_conv2d_gdw_nc) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_conv2d_dw_pack_weight`](convolution.md#spe_conv2d_dw_pack_weight) | — | scalar | 直调 | 显式实例 |
+| [`spe_conv2d_gdw_pack_weight`](convolution.md#spe_conv2d_gdw_pack_weight) | — | scalar | 直调 | 显式实例 |
 
 ## 常用需求
 
@@ -154,21 +158,21 @@
 | 量化、反量化、再量化 | [spe_quantize_2d](pointwise.md#spe_quantize_2d)、[spe_dequantize_2d](pointwise.md#spe_dequantize_2d)、[spe_requantize_2d](pointwise.md#spe_requantize_2d) | 每次调用使用一组编码 |
 | 二维转置、三维换轴 | [`spe_permute`](memory.md#spe_permute)、[`spe_permute_3d`](memory.md#spe_permute_3d) | 三维的 `permute_order[d]` 指定输出轴 d 来自哪个输入轴 |
 | 按列拼接、按轴拆分 | [`spe_concat`](memory.md#spe_concat)、[`spe_split`](memory.md#spe_split) | 拼接矩阵行数相同。拆分的各段长度之和等于被拆轴长度 |
-| 求和、极值、ArgMax | [`spe_reduce`](reduce.md#spe_reduce) | 一维输入。ArgMax 输出 int64 索引。二维行、列求和分别查 [NC](reduce.md#spe_reduce_sum_nc)、[CN](reduce.md#spe_reduce_sum_cn) |
-| L2 范数、均值 | [`spe_reduce_L2_nc`](reduce.md#spe_reduce_l2_nc)、[`spe_reduce_avg_nc`](reduce.md#spe_reduce_avg_nc) | `[N,C]` 逐行归约到 `[N]`。L2 NC 工厂只选 scalar。[逐通道量化平均](reduce.md#spe_reduce_avg_nc_quantize_channel)实测不写输出 |
+| 求和、极值、索引 | [NC](reduce.md#spe_reduce_nc)、[CN](reduce.md#spe_reduce_cn) | 沿 N 归约，ArgMax 和 ArgMin 写 INT64，MinMax 每组写两项 |
+| L2 范数、均值 | [普通规约](reduce.md#spe_reduce_cn)、[量化规约](reduce.md#spe_reduce_quantize_cn) | 按布局、类型和操作选模板 |
 | RMSNorm、LayerNorm | [spe_rms_norm_nc](normalization.md#spe_rms_norm_nc)、[spe_layernorm_nc](normalization.md#spe_layernorm_nc) | 按行和通道分别传字节步长 |
 | 残差加法后简化归一化 | [spe_skip_simplified_layer_norm_nc](normalization.md#spe_skip_simplified_layer_norm_nc) | 残差和统计量可独立省略 |
 | Softmax | [NC](normalization.md#spe_softmax_nc)、[CN](normalization.md#spe_softmax_cn) | 均沿 N 归约。NC 逐列，CN 逐行 |
-| RoPE 旋转位置编码 | [`spe_rotary_embedding_hd`](normalization.md#spe_rotary_embedding_hd) | `[batch,sequence,head,dim]`。相邻配对用 `interleaved=true`，前后半段配对用 `false`。增量解码需移动缓存偏移 |
-| 平均池化、最大池化 | [`spe_avgpool_nc`](pool_resize.md#spe_avgpool_nc)、[`spe_maxpool_nc`](pool_resize.md#spe_maxpool_nc) | 准备窗口指针、掩码和整组通道的填充值。最大池化遇到全负输入时，填零会改变结果 |
-| 线性、双线性、最近邻缩放 | [`spe_resize_linear_nc`](pool_resize.md#spe_resize_linear_nc)、[`spe_resize_nearest_nc`](pool_resize.md#spe_resize_nearest_nc) | 线性插值的 rank 1 对应宽，rank 2 对应高宽。核对坐标模式和切片起点 |
+| RoPE | [非交错旋转](normalization.md#spe_rotary_non_interleaved) | 前后半段配对，数据与缓存同型 |
+| 池化 | [Pool2D](pool_resize.md#spe_pool2d_avg_nc)、[PoolND](pool_resize.md#spe_poolnd_max_nc) | 行表或有效采样点表 |
+| 插值 | [Resize](pool_resize.md#resize) | 按空间维度以及线性、最近邻模式选择入口 |
 | 分块与还原 | [`spe_pack`](pack.md#spe_pack)、[`spe_pack_v2`](pack.md#spe_pack_v2)、[`spe_unpack`](pack.md#spe_unpack) | 先确定元素宽度、块形状、块内和块间次序。Pack 的注册范围大于可往返的组合 |
-| 滑窗展开、重叠累加 | [`spe_im2col`](image_transform.md#spe_im2col)、[`spe_col2im_nwc`](image_transform.md#spe_col2im_nwc) | 二维图像用 rank 2。Col2Im 可能叠加多项，带膨胀时还要核对列布局。特定量化键传 `march=0` 仍可能命中 RVV |
+| 滑窗展开、重叠累加 | [Im2Col](image_transform.md#spe_im2col_2d_nc)、[Col2Im](image_transform.md#spe_col2im_2d_nc) | 二维局部视图，累加后单独做后处理 |
 | 展开后直接分块 | [`spe_im2col_pack_2d_v2`](image_transform.md#spe_im2col_pack_2d_v2) | 同时检查窗口几何、块形状、填充及切片。普通 Im2Col 的合法形状未必有对应的融合入口 |
 | 浮点 GEMM、MatMul | [`spe_mmt4d_v2`](matrix.md#spe_mmt4d_v2) | 左矩阵为 `M×K`，右矩阵为 `N×K`。按已注册组合为右块选择 `Tile2D` 或 `Tile2D_T` |
 | INT8 GEMM、INT4 权重 | [`spe_mmt4d_quantize_v2`](matrix.md#spe_mmt4d_quantize_v2) | 先定输出类型与后处理，再确定块和压缩轴。检查 [IME2 HP 的累加误差](matrix.md#okf-008) |
 | FP16 直接卷积 | [`spe_direct_conv2d_v2`](convolution.md#spe_direct_conv2d_v2) | 3×3 核，步幅 1 或 2。输出高 7、步幅 2 需要至少 15 行输入，另须补足宽度和通道块 |
-| 逐通道量化直卷积、深度卷积 | [`spe_direct_conv2d_quantize_v2`](convolution.md#spe_direct_conv2d_quantize_v2)、[`spe_dwconv_nc_quantize_channel`](convolution.md#spe_dwconv_nc_quantize_channel) | 量化直卷积只接受固定几何。深度卷积按窗口组装指针数组，核对 RVV 25、49 路的裁剪限制 |
+| 逐通道量化直卷积、深度卷积 | [DirectConv](convolution.md#spe_direct_conv2d_quantize_v2)、[DWConv](convolution.md#spe_conv2d_dw_nc) | 深度卷积的 NB 和 multiplier 须与打包时一致 |
 
 例如，逐行处理 `float[2][8]` 时传 `n=2, c=8`。若每行另有 4 个填充元素，将行距设为 `12*sizeof(float)`，通道步长仍为 `sizeof(float)`。
 
@@ -186,10 +190,10 @@
 | [PReLU](pointwise.md#prelu-调用示例) | [逐列斜率与量化](pointwise.md#逐列斜率与量化) | 不同列的负半轴斜率独立，行尾留白不变 |
 | [LayerNorm NC](normalization.md#spe_layernorm_nc) | 独立行距 | 输入每行保留一项填充，输出紧排 |
 | [带偏移的转置](memory.md#二维转置示例) | [二维转置](memory.md#spe_permute) | 跳过 4 字节头，将 2×3 的 int32 矩阵转置成 `[1,4,2,5,3,6]` |
-| [L2 与裁剪](reduce.md#逐行-l2-范数示例) | [行 L2 范数](reduce.md#spe_reduce_l2_nc) | 输入行距 12 字节，范数 5 和 13 裁剪为 5 和 10，输出两端的保护值不变 |
+| [逐行 L2](reduce.md#逐行-l2-范数示例) | [CN](reduce.md#spe_reduce_cn) | 跳过行尾填充，得到 5 和 13，同时核对 MinMax 和 ArgMax |
 | [RMSNorm](normalization.md#spe_rms_norm_nc) | 独立接口 | 核对四个归一化输出 |
-| [窗口掩码与裁剪](pool_resize.md#平均池化示例) | [平均池化](pool_resize.md#spe_avgpool_nc) | 3×3 窗口排除一个位置，两个通道的均值为 9 和 18，裁剪后为 9 和 10 |
-| [Im2Col](image_transform.md#im2col-切片示例) | [二维窗口展开](image_transform.md#spe_im2col) | 校验三个跨行窗口的 12 个元素及点积 `[18,18,37]` |
+| [平均池化](pool_resize.md#平均池化示例) | [PoolND](pool_resize.md#spe_poolnd_avg_nc) | 两个有效采样点，除数为 4，输出 1 和 2 |
+| [Im2Col](image_transform.md#im2col-切片示例) | [二维展开](image_transform.md#spe_im2col_2d_nc_common) | 从带行尾填充的图像提取右下角 2×2 窗口 |
 | [FP16 Conv2D](convolution.md#fp16-直接卷积示例) | [半精度直接卷积](convolution.md#spe_direct_conv2d_v2) | 检查步幅 2、三个分块维度的尾部、偏置与裁剪，共 3,927 个输出 |
 
 ## 调用约定
@@ -278,6 +282,7 @@ int main() {
 
 逐元素、量化和归一化改用 `spe_kernel_cxx.h` 中的后端模板。旧的一维工厂及函数类型已删除，调用方需更新参数并重新编译。Softmax 的两个数值参数依次为独立分布数 c、归约长度 n，步长传二维字节数组。旧的逐行 Softmax 应使用 CN，逐列使用 NC。归一化的普通、RMS、简化和带残差的简化模式使用各自的入口。
 
+ABI 3 将归约、深度卷积、池化、插值、二维展开与还原、非交错 RoPE 统一为后端直调。旧归约工厂和按操作命名的入口已移除。普通规约和量化规约均先传独立输出组数 c，再传归约长度 n，逐行调用用 CN，逐列调用用 NC。窗口计算使用元素步长，归约和 RoPE 使用字节步长。非二维 Im2Col 保留原有工厂。
 
 ### 架构与选择
 
@@ -292,7 +297,6 @@ int main() {
 
 按每个条目的顺序逐个尝试，首个非空目标生效。候选可能因构建、架构字段或注册条件缺失而被跳过。没有候选匹配时通常返回空函数。某些工厂还可能在检查不合法参数时提前退出。核对分派时应同时保留目标地址或等价证据和输入条件。
 
-**已知例外**　编入 RVV 后，`spe_col2im_nwc` 的 `int32_t → int8_t`、rank 2、`EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` 组合即使传入 `march=0` 也命中 RVV。该值不能作为所有算子强制走 scalar 的通用办法。需要标量参考时使用已定义的 scalar 直调特化或仅含标量后端的构建。
 
 ### 内存与数值
 
@@ -321,9 +325,9 @@ int main() {
 | --- | --- | --- | ---: |
 | `spe_softmax_nc` | 2 行 3 列，逐列 | `3×(2+1)×4` | 36 |
 | `spe_softmax_cn` | 2 行 3 列，逐行 | `(3+8)×4` | 44 |
-| `spe_avgpool_nc` | 13 通道，FP16 | `13×2` | 26 |
-| `spe_dwconv_nc` | 13 通道，起点为 3 | `(3+13)×4` | 64 |
-| `spe_dwconv2d_nc` | 输出宽 7、输入通道 13 | `7×13×4` | 364 |
+| `spe_reduce_cn` | c=13，FP16 MinMax | `13×2×2` | 52 |
+| `spe_conv2d_dw_pack_weight` | 3×3，13 通道，NB=16，FP32 | `9×16×4` | 576 |
+| `spe_conv2d_gdw_pack_weight` | 同上，mult=2 | `9×2×16×4` | 1152 |
 | `spe_skip_simplified_layer_norm_nc` | N=2，两项统计都保留 | 每项 `2×4`，两块独立分配 | 16 |
 
 #### 复核容量
@@ -378,14 +382,10 @@ int main() {
 | 专题 | 已知问题与复测 |
 | --- | --- |
 | 访存 | [OKF-016 RVV Pad 直调缺少实例](memory.md#okf-016) |
-| 规约 | [OKF-002 L2 NC 工厂只选 scalar](reduce.md#okf-002) · [OKF-003 int64 裁剪](reduce.md#okf-003) · [OKF-004 逐通道量化平均不写回](reduce.md#okf-004) |
 | 打包 | [OKF-005 Slide 和 Unpack 排列限制](pack.md#okf-005) · [OKF-006 IME2 Unpack 跨块行误读](pack.md#okf-006) |
-| 图像展开 | [OKF-007 Im2Col 的 rank 0 不写回](image_transform.md#okf-007) |
 | 矩阵乘 | [OKF-008 HP int8 累加误差](matrix.md#okf-008) · [OKF-009 HP 半精度重打包](matrix.md#okf-009) · [OKF-010 原位加只测整块](matrix.md#okf-010) |
 | 直接卷积 | [OKF-011 半精度输出跨块覆盖](convolution.md#okf-011) · [OKF-015 单比例工厂缺定义](convolution.md#okf-015) · [步幅 2 测试输入不足](convolution.md#fp16-conv2d) |
-| 深度卷积 | [OKF-012 局部变量自初始化](convolution.md#okf-012) · [OKF-013 RVV 25 路裁剪](convolution.md#okf-013) · [OKF-014 RVV 49 路通道起点](convolution.md#okf-014) |
 
-另有一处选路例外。[Col2Im](image_transform.md#spe_col2im_nwc) 的特定量化键即使传 `march=0` 也可能命中 RVV。
 
 ## 构建与验证
 

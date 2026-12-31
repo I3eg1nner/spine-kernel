@@ -1,156 +1,128 @@
-// SPDX-FileCopyrightText: Copyright (c) 2025 SpacemiT. All rights reserved.
+// SPDX-FileCopyrightText: Copyright (c) 2026 SpacemiT. All rights reserved.
 // SPDX-License-Identifier: MIT
 
-#include "spe_kernel_helper.h"
+#include <algorithm>
+#include <cmath>
+
+#include "spe_reduce_common.h"
 
 namespace mlir::speir::spekernel::scalar {
+namespace {
+using namespace reduce_detail;
 
-template <class in_type, class out_type, spe_reduce_op op>
-void spe_reduce(MEMREF_ARGDEF_STRIDEN(in_type, in, 1),    //
-                MEMREF_ARGDEF_STRIDEN(out_type, out, 1),  //
-                int64_t in_size) {
-    SPE_ASSERT(in_size > 0);
-    SPE_ASSERT(in_stride_0 == sizeof(in_type));
-    SPE_ASSERT(out_stride_0 == sizeof(out_type));
-    auto * in_raw  = reinterpret_cast<int8_t *>(in) + in_offset;
-    auto * out_raw = reinterpret_cast<int8_t *>(out) + out_offset;
-
-    auto * in_ptr  = reinterpret_cast<in_type *>(in_raw);
-    auto * out_ptr = reinterpret_cast<out_type *>(out_raw);
-
-    double out_val0 = static_cast<double>(in_ptr[0]);
-    double out_val1 = static_cast<double>(in_ptr[0]);
-    if constexpr (op == spe_reduce_op::ReduceL2) {
-        out_val0 *= out_val0;
-    }
-    for (int64_t i = 1; i < in_size; i++) {
-        if constexpr (op == spe_reduce_op::ReduceSum) {
-            out_val0 += static_cast<double>(in_ptr[i]);
-        } else if constexpr (op == spe_reduce_op::ReduceMean) {
-            out_val0 += static_cast<double>(in_ptr[i]);
-        } else if constexpr (op == spe_reduce_op::ReduceL2) {
-            double val = static_cast<double>(in_ptr[i]);
-            out_val0 += val * val;
-        } else if constexpr (op == spe_reduce_op::ReduceMax) {
-            out_val0 = std::max(out_val0, static_cast<double>(in_ptr[i]));
-        } else if constexpr (op == spe_reduce_op::ReduceMin) {
-            out_val0 = std::min(out_val0, static_cast<double>(in_ptr[i]));
-        } else if constexpr (op == spe_reduce_op::ReduceMinMax) {
-            out_val0 = std::min(out_val0, static_cast<double>(in_ptr[i]));
-            out_val1 = std::max(out_val1, static_cast<double>(in_ptr[i]));
-        }
-    }
-
-    int64_t best_idx = 0;
-    if constexpr (op == spe_reduce_op::ArgMax || op == spe_reduce_op::ArgMin) {
-        double best_val = static_cast<double>(in_ptr[0]);
-        for (int64_t i = 1; i < in_size; i++) {
-            double val = static_cast<double>(in_ptr[i]);
-            if constexpr (op == spe_reduce_op::ArgMax) {
-                if (val > best_val) {
-                    best_val = val;
-                    best_idx = i;
+template <Op op, Layout layout, typename T, typename O> void Reduce(Input<T> input, O * output, int64_t c, int64_t n) {
+    if constexpr (op == Op::ReduceMean && std::is_integral_v<T>) {
+        IntegerAverage<layout>(input, output, c, n);
+    } else {
+        for (int64_t ci = 0; ci < c; ++ci) {
+            const auto value = [&](int64_t ni) {
+                return input.template At<layout>(ci, ni);
+            };
+            if constexpr (kIndex<op>) {
+                // Strict comparison keeps the first tie, including signed zero.
+                T       best  = value(0);
+                int64_t index = 0;
+                for (int64_t ni = 1; ni < n; ++ni) {
+                    const T x = value(ni);
+                    if (op == Op::ArgMax ? x > best : x < best) {
+                        best  = x;
+                        index = ni;
+                    }
                 }
+                output[ci] = index;
+            } else if constexpr (op == Op::ReduceMinMax) {
+                float low = float(value(0)), high = low;
+                for (int64_t ni = 1; ni < n; ++ni) {
+                    const float x = float(value(ni));
+                    low           = std::fmin(low, x);
+                    high          = std::fmax(high, x);
+                }
+                output[2 * ci]     = T(low);
+                output[2 * ci + 1] = T(high);
+            } else if constexpr (op == Op::ReduceL2) {
+                double sum = 0;
+                for (int64_t start = 0; start < n;) {
+                    const int64_t end  = start + std::min(n - start, kL2Block);
+                    float         part = 0;
+                    for (; start < end; ++start) {
+                        const float x = static_cast<float>(value(start));
+                        part += x * x;
+                    }
+                    sum += part;
+                }
+                output[ci] = static_cast<T>(std::sqrt(static_cast<float>(sum)));
+            } else if constexpr (!kAdditive<op>) {
+                // A data seed preserves all-NaN windows, infinities and signed extrema.
+                T acc = value(0);
+                for (int64_t ni = 1; ni < n; ++ni) {
+                    const T x = value(ni);
+                    if constexpr (std::is_integral_v<T>) {
+                        acc = op == Op::ReduceMax ? std::max(acc, x) : std::min(acc, x);
+                    } else {
+                        using F   = std::conditional_t<std::is_same_v<T, double>, double, float>;
+                        const F a = static_cast<F>(acc);
+                        const F b = static_cast<F>(x);
+                        acc       = static_cast<T>(op == Op::ReduceMax ? std::fmax(a, b) : std::fmin(a, b));
+                    }
+                }
+                output[ci] = acc;
+            } else if constexpr (std::is_integral_v<T>) {
+                using U = std::make_unsigned_t<T>;
+                U sum   = 0;
+                for (int64_t ni = 0; ni < n; ++ni) {
+                    sum = static_cast<U>(sum + static_cast<U>(value(ni)));
+                }
+                output[ci] = static_cast<T>(sum);
             } else {
-                if (val < best_val) {
-                    best_val = val;
-                    best_idx = i;
+                double sum = 0;
+                for (int64_t ni = 0; ni < n; ++ni) {
+                    sum += static_cast<double>(value(ni));
                 }
+                output[ci] = static_cast<T>(op == Op::ReduceMean ? sum / static_cast<double>(n) : sum);
             }
         }
-        out_val0 = static_cast<double>(best_idx);
-    }
-
-    if constexpr (op == spe_reduce_op::ReduceSum) {
-        out_ptr[0] = static_cast<out_type>(out_val0);
-    } else if constexpr (op == spe_reduce_op::ReduceMean) {
-        out_ptr[0] = static_cast<out_type>(out_val0 / in_size);
-    } else if constexpr (op == spe_reduce_op::ReduceL2) {
-        out_ptr[0] = static_cast<out_type>(std::sqrt(out_val0));
-    } else if constexpr (op == spe_reduce_op::ReduceMax) {
-        out_ptr[0] = static_cast<out_type>(out_val0);
-    } else if constexpr (op == spe_reduce_op::ReduceMin) {
-        out_ptr[0] = static_cast<out_type>(out_val0);
-    } else if constexpr (op == spe_reduce_op::ReduceMinMax) {
-        out_ptr[0] = static_cast<out_type>(out_val0);
-        out_ptr[1] = static_cast<out_type>(out_val1);
-    } else if constexpr (op == spe_reduce_op::ArgMax || op == spe_reduce_op::ArgMin) {
-        out_ptr[0] = static_cast<out_type>(out_val0);
     }
 }
 
-spe_reduce_function_def get_spe_reduce_function(const uint64_t         march,
-                                                const std::type_info & in_type,
-                                                const std::type_info & out_type,
-                                                const spe_reduce_op    op) {
-    static const std::vector<std::tuple<std::type_index, std::type_index, spe_reduce_op, spe_reduce_function_def>>
-        func_table = {
-            {
-             { typeid(float), typeid(float), spe_reduce_op::ReduceMax,
-                  spe_reduce<float, float, spe_reduce_op::ReduceMax> },
-             { typeid(float), typeid(float), spe_reduce_op::ReduceMin,
-                  spe_reduce<float, float, spe_reduce_op::ReduceMin> },
-             { typeid(float), typeid(float), spe_reduce_op::ReduceMinMax,
-                  spe_reduce<float, float, spe_reduce_op::ReduceMinMax> },
-             { typeid(float), typeid(float), spe_reduce_op::ReduceSum,
-                  spe_reduce<float, float, spe_reduce_op::ReduceSum> },
-             { typeid(float), typeid(float), spe_reduce_op::ReduceMean,
-                  spe_reduce<float, float, spe_reduce_op::ReduceMean> },
-             { typeid(float), typeid(float), spe_reduce_op::ReduceL2,
-                  spe_reduce<float, float, spe_reduce_op::ReduceL2> },
+}  // namespace
 
-             { typeid(_spe_fp16_), typeid(_spe_fp16_), spe_reduce_op::ReduceMax,
-                  spe_reduce<_spe_fp16_, _spe_fp16_, spe_reduce_op::ReduceMax> },
-             { typeid(_spe_fp16_), typeid(_spe_fp16_), spe_reduce_op::ReduceMin,
-                  spe_reduce<_spe_fp16_, _spe_fp16_, spe_reduce_op::ReduceMin> },
-             { typeid(_spe_fp16_), typeid(_spe_fp16_), spe_reduce_op::ReduceMinMax,
-                  spe_reduce<_spe_fp16_, _spe_fp16_, spe_reduce_op::ReduceMinMax> },
-             { typeid(_spe_fp16_), typeid(_spe_fp16_), spe_reduce_op::ReduceSum,
-                  spe_reduce<_spe_fp16_, _spe_fp16_, spe_reduce_op::ReduceSum> },
-             { typeid(_spe_fp16_), typeid(_spe_fp16_), spe_reduce_op::ReduceMean,
-                  spe_reduce<_spe_fp16_, _spe_fp16_, spe_reduce_op::ReduceMean> },
-             { typeid(_spe_fp16_), typeid(_spe_fp16_), spe_reduce_op::ReduceL2,
-                  spe_reduce<_spe_fp16_, _spe_fp16_, spe_reduce_op::ReduceL2> },
-
-             { typeid(int32_t), typeid(int32_t), spe_reduce_op::ReduceMax,
-                  spe_reduce<int32_t, int32_t, spe_reduce_op::ReduceMax> },
-             { typeid(int32_t), typeid(int32_t), spe_reduce_op::ReduceMin,
-                  spe_reduce<int32_t, int32_t, spe_reduce_op::ReduceMin> },
-             { typeid(int32_t), typeid(int32_t), spe_reduce_op::ReduceSum,
-                  spe_reduce<int32_t, int32_t, spe_reduce_op::ReduceSum> },
-             { typeid(int32_t), typeid(int32_t), spe_reduce_op::ReduceMean,
-                  spe_reduce<int32_t, int32_t, spe_reduce_op::ReduceMean> },
-
-             { typeid(int64_t), typeid(int64_t), spe_reduce_op::ReduceMax,
-                  spe_reduce<int64_t, int64_t, spe_reduce_op::ReduceMax> },
-             { typeid(int64_t), typeid(int64_t), spe_reduce_op::ReduceMin,
-                  spe_reduce<int64_t, int64_t, spe_reduce_op::ReduceMin> },
-             { typeid(int64_t), typeid(int64_t), spe_reduce_op::ReduceSum,
-                  spe_reduce<int64_t, int64_t, spe_reduce_op::ReduceSum> },
-             { typeid(int64_t), typeid(int64_t), spe_reduce_op::ReduceMean,
-                  spe_reduce<int64_t, int64_t, spe_reduce_op::ReduceMean> },
-
-             { typeid(float), typeid(int64_t), spe_reduce_op::ArgMax,
-                  spe_reduce<float, int64_t, spe_reduce_op::ArgMax> },
-             { typeid(float), typeid(int64_t), spe_reduce_op::ArgMin,
-                  spe_reduce<float, int64_t, spe_reduce_op::ArgMin> },
-             { typeid(_spe_fp16_), typeid(int64_t), spe_reduce_op::ArgMax,
-                  spe_reduce<_spe_fp16_, int64_t, spe_reduce_op::ArgMax> },
-             { typeid(_spe_fp16_), typeid(int64_t), spe_reduce_op::ArgMin,
-                  spe_reduce<_spe_fp16_, int64_t, spe_reduce_op::ArgMin> },
-             { typeid(int8_t), typeid(int64_t), spe_reduce_op::ArgMax,
-                  spe_reduce<int8_t, int64_t, spe_reduce_op::ArgMax> },
-             { typeid(int8_t), typeid(int64_t), spe_reduce_op::ArgMin,
-                  spe_reduce<int8_t, int64_t, spe_reduce_op::ArgMin> },
-             }
-    };
-
-    for (const auto & [in_type_def, out_type_def, op_def, func] : func_table) {
-        if (std::type_index(in_type) == in_type_def && std::type_index(out_type) == out_type_def && op == op_def) {
-            return func;
-        }
+template <typename in_type, typename out_type, spekernel::spe_reduce_op op>
+void spe_reduce_nc(MEMREF_ARGDEF_STRIDEN_CXX(in_type, in, 2),
+                   MEMREF_ARGDEF_STRIDEN_CXX(out_type, out, 2),
+                   int64_t c,
+                   int64_t n) {
+    static_assert(std::is_same_v<out_type, std::conditional_t<kIndex<op>, int64_t, in_type>>);
+    assert(c > 0 && n > 0);
+    assert(in_stride[1] == sizeof(in_type));
+    assert(out_stride[0] == (op == Op::ReduceMinMax ? 2 : 1) * sizeof(out_type));
+    assert(op != Op::ReduceMinMax || out_stride[1] == sizeof(out_type));
+    const reduce_detail::Input<in_type> input{ static_cast<const uint8_t *>(in) + in_offset, in_stride[0] };
+    auto *                              output = reinterpret_cast<out_type *>(static_cast<uint8_t *>(out) + out_offset);
+    if (c == 1 && in_stride[0] == sizeof(in_type)) {
+        return Reduce<op, reduce_detail::Layout::CN>(input, output, c, n);
     }
-    return nullptr;
+    Reduce<op, reduce_detail::Layout::NC>(input, output, c, n);
+}
+
+template <typename in_type, typename out_type, spekernel::spe_reduce_op op>
+void spe_reduce_cn(MEMREF_ARGDEF_STRIDEN_CXX(in_type, in, 2),
+                   MEMREF_ARGDEF_STRIDEN_CXX(out_type, out, 2),
+                   int64_t c,
+                   int64_t n) {
+    static_assert(std::is_same_v<out_type, std::conditional_t<kIndex<op>, int64_t, in_type>>);
+    assert(c > 0 && n > 0);
+    assert(in_stride[1] == sizeof(in_type));
+    assert(out_stride[0] == (op == Op::ReduceMinMax ? 2 : 1) * sizeof(out_type));
+    assert(op != Op::ReduceMinMax || out_stride[1] == sizeof(out_type));
+    const reduce_detail::Input<in_type> input{ static_cast<const uint8_t *>(in) + in_offset, in_stride[0] };
+    auto *                              output = reinterpret_cast<out_type *>(static_cast<uint8_t *>(out) + out_offset);
+    Reduce<op, reduce_detail::Layout::CN>(input, output, c, n);
 }
 
 }  // namespace mlir::speir::spekernel::scalar
+
+SPE_REDUCE_NUMERIC_TYPES(SPE_INSTANTIATE_REDUCE, scalar)
+SPE_INSTANTIATE_REDUCE_OP(scalar, float, ReduceL2)
+SPE_INSTANTIATE_REDUCE_OP(scalar, _spe_fp16_, ReduceL2)
+
+SPE_INSTANTIATE_EXTREMA(scalar)
