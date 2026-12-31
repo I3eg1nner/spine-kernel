@@ -61,7 +61,7 @@ template <typename T, int64_t MB, int64_t NB, int64_t KB, bool HP> void VerifyMm
         nullptr);
 
     constexpr int64_t elem = sizeof(T);
-    for (const auto & shape : std::array<std::array<int64_t, 3>, 9>{
+    for (const auto & shape : std::array<std::array<int64_t, 3>, 11>{
              { { 1, 1, 1 },
               { MB - 1, NB - 1, KB - 1 },
               { MB, NB, KB },
@@ -70,7 +70,11 @@ template <typename T, int64_t MB, int64_t NB, int64_t KB, bool HP> void VerifyMm
               { 3, NB - 1, 4 * KB + 1 },
               { 4, NB, 7 * KB },
               { MB + 1, NB + 3, 8 * KB },
-              { MB + 4, NB + 1, 8 * KB + 1 } }
+              { MB + 4, NB + 1, 8 * KB + 1 },
+              // Four unrolled depth tiles followed by a nonempty remainder (IME1: K = 41 is
+               // six K8 tiles). One row takes the single-row path, five rows the M8 path.
+               { 1, 15, 41 },
+              { 5, 15, 41 } }
     }) {
         const auto [m, n, k] = shape;
         SCOPED_TRACE(::testing::Message()
