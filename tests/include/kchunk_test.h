@@ -4,8 +4,13 @@
 
 #include "spe_kernel_cxx.h"
 #include <array>
+#include <cstring>
 #include <gtest/gtest.h>
 #include <vector>
+#if defined(__linux__)
+#    include <sys/mman.h>
+#    include <unistd.h>
+#endif
 
 namespace mlir::speir::spekernel::test {
 
@@ -78,7 +83,9 @@ template <class T, int MB, int NB, int KB, class Layout = Tile2D<MB, NB>, class 
 
     template <int KH, int KW, class Conv, class Finish> static void Direct(Conv conv, Finish finish) {
         constexpr int n = NB - 3, taps = KH * KW;
-        for (int width : { MB - 2, MB }) {
+        // The last tap ends exactly at a tile boundary, then one column past it.
+        constexpr int edge = ((MB + KW - 2) / MB) * MB - (KW - 1);
+        for (int width : { edge, edge + 1, MB }) {
             std::vector<Sum> acc(MB * NB, Sum(99));
             std::vector<int> ref(width * n);
             for (int k : { KB + 1, KB - 1 }) {
@@ -105,9 +112,27 @@ template <class T, int MB, int NB, int KB, class Layout = Tile2D<MB, NB>, class 
                         }
                     }
                 }
-                conv(A(a.data()), { mc * blocks * ab, blocks * ab, ab }, B(b.data()),
+                const T * feature = a.data();
+#if defined(__linux__)
+                // Numerical checks cannot observe speculative reads for discarded lanes.
+                // Put the last complete input tile immediately before an inaccessible page.
+                const long page = sysconf(_SC_PAGESIZE);
+                ASSERT_GT(page, 0);
+                const size_t bytes = a.size() * sizeof(T);
+                const size_t span  = ((bytes + page - 1) / page) * page;
+                auto *       base  = static_cast<char *>(
+                    mmap(nullptr, span + page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+                ASSERT_NE(base, MAP_FAILED);
+                ASSERT_EQ(mprotect(base + span, page, PROT_NONE), 0);
+                std::memcpy(base + span - bytes, a.data(), bytes);
+                feature = reinterpret_cast<const T *>(base + span - bytes);
+#endif
+                conv(A(feature), { mc * blocks * ab, blocks * ab, ab }, B(b.data()),
                      { blocks * taps * bb, taps * bb, KW * bb, bb }, Acc(acc.data()), { cb, cb, cb }, 1, width, n, k,
                      k > KB);
+#if defined(__linux__)
+                ASSERT_EQ(munmap(base, span + page), 0);
+#endif
             }
             std::vector<Result> out(width * n + 1, Result(123));
             finish(ReadAcc(acc.data()), { cb, cb }, 0, 1, ReadOut{}, { 0, 0 }, Out(out.data()),

@@ -10,4 +10,12 @@ template <typename View> constexpr int64_t KChunkBlocks(int64_t k) {
     constexpr int64_t kb = View::logical_tile_c;
     return k > 0 ? 1 + (k - 1) / kb : 0;
 }
+
+// Full-width IME microkernels load every input tile used by an MB-wide
+// output. When the final tile contributes only to discarded lanes, repeat
+// the preceding tile instead. For KW=11, MB=8 this controls the third tile.
+template <int64_t MB, int64_t KW> constexpr int64_t LastInputTileStep(int64_t remaining, int64_t stride) {
+    constexpr int64_t last = (MB + KW - 2) / MB;
+    return remaining > last * MB - (KW - 1) ? stride : 0;
+}
 }  // namespace mlir::speir::spekernel::detail

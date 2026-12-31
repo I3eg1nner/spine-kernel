@@ -545,14 +545,15 @@ inline void FinalizeI8ToI32(const void * acc,
         "addi                 a1, %[A], 0                  \n\t" \
         "add                  a2, %[A], %[ATS]             \n\t"
 
-#    define IME1_DIRECT1XN_FEAT_11                               \
-        "addi                 a1, %[A], 0                  \n\t" \
-        "add                  a2, %[A], %[ATS]             \n\t" \
+#    define IME1_DIRECT1XN_FEAT_11                                 \
+        "addi                 a1, %[A], 0                  \n\t"   \
+        "add                  a2, %[A], %[FIRST]             \n\t" \
         "add                  a3, a2, %[ATS]               \n\t"
 
 #    define DEFINE_IME1_DIRECT1XN_MICRO(KW, FEAT_SETUP, PRELOAD, M1, M2, E2, T1)                                       \
         inline void DirectConv1x##KW##I8KChunkAccMicro(size_t kc, const void * a, const void * w,                      \
-                                                       size_t a_tile_stride, void * acc, bool init_zero) {             \
+                                                       size_t a_tile_stride, size_t last_step, void * acc,             \
+                                                       bool init_zero) {                                               \
             if (init_zero) {                                                                                           \
                 __asm__ volatile(                                                                                      \
                     "vsetvli              t0, zero, e32, m8, tu, mu        \n\t"                                       \
@@ -560,7 +561,8 @@ inline void FinalizeI8ToI32(const void * acc,
                     "vxor.vv              v24, v24, v24                    \n\t" IME1_DIRECT1XN_ACC_BODY(              \
                         FEAT_SETUP, PRELOAD, M1, M2, E2, T1)                                                           \
                     :                                                                                                  \
-                    : [A] "r"(a), [W] "r"(w), [KC] "r"(kc), [ATS] "r"(a_tile_stride), [ACC] "r"(acc)                   \
+                    : [A] "r"(a), [W] "r"(w), [KC] "r"(kc), [FIRST] "r"(a_tile_stride), [ATS] "r"(last_step),          \
+                      [ACC] "r"(acc)                                                                                   \
                     : "memory", "cc", "t0", "t1", "t2", "a1", "a2", "a3", "s1", "s2", "s3", "s4", IME1_CLOBBER_VREGS); \
             } else {                                                                                                   \
                 __asm__ volatile(                                                                                      \
@@ -570,7 +572,8 @@ inline void FinalizeI8ToI32(const void * acc,
                     "vle32.v              v24, (t1)                        \n\t" IME1_DIRECT1XN_ACC_BODY(              \
                         FEAT_SETUP, PRELOAD, M1, M2, E2, T1)                                                           \
                     :                                                                                                  \
-                    : [A] "r"(a), [W] "r"(w), [KC] "r"(kc), [ATS] "r"(a_tile_stride), [ACC] "r"(acc)                   \
+                    : [A] "r"(a), [W] "r"(w), [KC] "r"(kc), [FIRST] "r"(a_tile_stride), [ATS] "r"(last_step),          \
+                      [ACC] "r"(acc)                                                                                   \
                     : "memory", "cc", "t0", "t1", "t2", "a1", "a2", "a3", "s1", "s2", "s3", "s4", IME1_CLOBBER_VREGS); \
             }                                                                                                          \
         }
@@ -679,7 +682,6 @@ void spe_direct_conv2d_kchunk_acc<ConstPackedPtr<int8_t, Tile2D<8, 8>>,
     const auto *      weight_ptr  = reinterpret_cast<const uint8_t *>(weight.data());
     auto *            acc_ptr     = reinterpret_cast<uint8_t *>(acc.data());
     const size_t      ars         = static_cast<size_t>(feature_stride[0]);
-    const size_t      ats         = static_cast<size_t>(feature_stride[1]);
     const int64_t     w_stride    = weight_stride[0];
 
     for (int64_t hi = 0; hi < h; ++hi) {
@@ -687,6 +689,7 @@ void spe_direct_conv2d_kchunk_acc<ConstPackedPtr<int8_t, Tile2D<8, 8>>,
         auto *       acc_h  = acc_ptr + hi * acc_tile_stride[0];
         for (int64_t mi = 0, mc = 0; mi < w; mi += mr, ++mc) {
             const auto * a_ptr  = feat_h + mc * feature_stride[1];
+            const auto   ats    = detail::LastInputTileStep<mr, 3>(w - mi, feature_stride[1]);
             auto *       acc_mc = acc_h + mc * acc_tile_stride[1];
             for (int64_t ni = 0, nc = 0; ni < n; ni += nr, ++nc) {
                 DirectConv2dI8KChunkAccMicro(static_cast<size_t>(kc), a_ptr, weight_ptr + nc * w_stride, ars, ats,
@@ -719,11 +722,13 @@ void spe_direct_conv2d_kchunk_acc<ConstPackedPtr<int8_t, Tile2D<8, 8>>,
                 const auto * feat_h = feature_ptr + hi * feature_stride[0];                                            \
                 auto *       acc_h  = acc_ptr + hi * acc_tile_stride[0];                                               \
                 for (int64_t mi = 0, mc = 0; mi < w; mi += mr, ++mc) {                                                 \
-                    const auto * a_ptr  = feat_h + mc * feature_stride[1];                                             \
-                    auto *       acc_mc = acc_h + mc * acc_tile_stride[1];                                             \
+                    const auto * a_ptr     = feat_h + mc * feature_stride[1];                                          \
+                    const auto   last_step = detail::LastInputTileStep<mr, KW>(w - mi, ats);                           \
+                    auto *       acc_mc    = acc_h + mc * acc_tile_stride[1];                                          \
                     for (int64_t ni = 0, nc = 0; ni < n; ni += nr, ++nc) {                                             \
                         DirectConv1x##KW##I8KChunkAccMicro(static_cast<size_t>(kc), a_ptr, weight_ptr + nc * w_stride, \
-                                                           ats, acc_mc + nc * acc_tile_stride[2], init_zero);          \
+                                                           ats, last_step, acc_mc + nc * acc_tile_stride[2],           \
+                                                           init_zero);                                                 \
                     }                                                                                                  \
                 }                                                                                                      \
             }                                                                                                          \

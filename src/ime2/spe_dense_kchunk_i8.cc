@@ -868,11 +868,12 @@ void spe_direct_conv2d_kchunk_acc<ConstPackedPtr<int8_t, Tile2D<16, 16>>,
                 const auto * feat_h = feature_ptr + hi * feature_stride[0];                                           \
                 auto *       acc_h  = acc_ptr + hi * acc_tile_stride[0];                                              \
                 for (int64_t mi = 0, mc = 0; mi < w; mi += mr, ++mc) {                                                \
-                    const auto * a_ptr  = feat_h + mc * a_ts;                                                         \
-                    auto *       acc_mc = acc_h + mc * acc_tile_stride[1];                                            \
+                    const auto * a_ptr     = feat_h + mc * a_ts;                                                      \
+                    const auto   last_step = detail::LastInputTileStep<mr, KW>(w - mi, a_ts);                         \
+                    auto *       acc_mc    = acc_h + mc * acc_tile_stride[1];                                         \
                     for (int64_t ni = 0, nc = 0; ni < n; ni += nr, ++nc) {                                            \
                         DirectConv1xNI8KChunkAccMicro<KW>(static_cast<size_t>(kc), a_ptr, weight_ptr + nc * w_stride, \
-                                                          a_ts, acc_mc + nc * acc_tile_stride[2], init_zero);         \
+                                                          last_step, acc_mc + nc * acc_tile_stride[2], init_zero);    \
                     }                                                                                                 \
                 }                                                                                                     \
             }                                                                                                         \
