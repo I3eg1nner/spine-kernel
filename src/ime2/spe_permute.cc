@@ -6,6 +6,17 @@
 #include "spe_permute_inner_kernel.h"
 #include <iostream>
 
+namespace mlir::speir::spekernel::rvv {
+
+// Defined in src/rvv/spe_permute.cc.
+template <size_t element_bytes>
+void spe_permute_long_vlen(MEMREF_ARGDEF_STRIDEN_CXX(uint8_t, in, 2),
+                           MEMREF_ARGDEF_STRIDEN_CXX(uint8_t, out, 2),
+                           STATIC_RANGE_ARGS(in_size, 2),
+                           void * cache_buffer);
+
+}  // namespace mlir::speir::spekernel::rvv
+
 namespace mlir::speir::spekernel::ime2 {
 
 template <>
@@ -54,7 +65,7 @@ void spe_permute<1>(MEMREF_ARGDEF_STRIDEN_CXX(uint8_t, in, 2),
         _spe_permute_x8_m128n16_ime2(in_ptr, out_ptr);
         return;
     }
-    rvv::spe_permute<1>(in, in_offset, in_stride, out, out_offset, out_stride, in_size, cache_buffer);
+    rvv::spe_permute_long_vlen<1>(in, in_offset, in_stride, out, out_offset, out_stride, in_size, cache_buffer);
 }
 
 template <>
@@ -82,7 +93,7 @@ void spe_permute<2>(MEMREF_ARGDEF_STRIDEN_CXX(uint8_t, in, 2),
         }
         return;
     }
-    rvv::spe_permute<2>(in, in_offset, in_stride, out, out_offset, out_stride, in_size, cache_buffer);
+    rvv::spe_permute_long_vlen<2>(in, in_offset, in_stride, out, out_offset, out_stride, in_size, cache_buffer);
 }
 
 template <>
@@ -124,7 +135,7 @@ void spe_permute<4>(MEMREF_ARGDEF_STRIDEN_CXX(uint8_t, in, 2),
         _spe_permute_x32_m16_ime2(in_ptr, out_ptr, in_size[1], in_stride[0]);
         return;
     }
-    rvv::spe_permute<4>(in, in_offset, in_stride, out, out_offset, out_stride, in_size, cache_buffer);
+    rvv::spe_permute_long_vlen<4>(in, in_offset, in_stride, out, out_offset, out_stride, in_size, cache_buffer);
 }
 
 spe_permute_function_def get_spe_permute_function(const uint64_t march, const size_t element_bytes) {
