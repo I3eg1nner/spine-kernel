@@ -894,7 +894,89 @@ template <class A, class B, class C> struct spe_direct_signature {
                                                                 count, pad);                                           \
     }
 
+// Both accumulators take the logical length k of this slice (input channels
+// per group for direct convolution). The caller supplies whole padded K tiles.
+// init_zero starts a partial sum, false adds to an existing accumulator.
+// Packed and accumulator strides, including split_stride, are in bytes.
+#define OP_DECL_MMT4D_KCHUNK_ACC                                                                                       \
+    template <typename lhs_type, typename rhs_type, typename acc_type>                                                 \
+    void spe_mmt4d_kchunk_acc(lhs_type lhs, std::array<int64_t, 2> lhs_stride, rhs_type rhs,                           \
+                              std::array<int64_t, 2> rhs_stride, acc_type acc, std::array<int64_t, 2> acc_tile_stride, \
+                              int64_t m, int64_t n, int64_t k, bool init_zero);
+
+#define OP_DECL_DIRECT_CONV2D_KCHUNK_ACC                                                                               \
+    template <typename feature_type, typename weight_type, typename acc_type, size_t kh, size_t kw, size_t sh,         \
+              size_t sw>                                                                                               \
+    void spe_direct_conv2d_kchunk_acc(feature_type feature, std::array<int64_t, 3> feature_stride, weight_type weight, \
+                                      std::array<int64_t, 4> weight_stride, acc_type acc,                              \
+                                      std::array<int64_t, 3> acc_tile_stride, int64_t h, int64_t w, int64_t n,         \
+                                      int64_t k, bool init_zero);
+
+#define OP_DECL_DENSE_EPILOGUE_FINALIZE                                                                               \
+    template <typename acc_type, typename out_type, size_t epilogue_type>                                             \
+    void spe_dense_epilogue_finalize(acc_type acc_base, std::array<int64_t, 2> acc_tile_stride, int64_t split_stride, \
+                                     int64_t split_count, spe_mmt4d_input_t<out_type> out_rhs,                        \
+                                     std::array<int64_t, 2> out_rhs_stride, out_type out,                             \
+                                     std::array<int64_t, 2> out_stride, int64_t m, int64_t n, int64_t m_start,        \
+                                     int64_t n_start, const void * epilogue);
+
+#define SPE_KSLICE_2D_ARGS                                                                                             \
+    in_type data_im, std::array<int64_t, 2> i_stride_bytes, out_type packed_a, std::array<int64_t, 2> packed_a_stride, \
+        std::array<int64_t, 2> i_size, std::array<int64_t, 2> o_size, int64_t m_start, int64_t m_count, int64_t kh,    \
+        int64_t kw, int64_t sh, int64_t sw, int64_t dh, int64_t dw, int64_t pad_t, int64_t pad_l, int64_t icg,         \
+        int64_t k_begin, int64_t k_count, const void *pad
+#define OP_DECL_IM2COL_PACK_KSLICE_2D                                                                                  \
+    template <typename in_type, typename out_type>                                                                     \
+    [[gnu::used]] std::enable_if_t<is_pack_storage<in_type, out_type>> spe_im2col_pack_kslice_2d(SPE_KSLICE_2D_ARGS);  \
+    template <typename in_type, typename out_type>                                                                     \
+    inline std::enable_if_t<!is_pack_storage<in_type, out_type>> spe_im2col_pack_kslice_2d(SPE_KSLICE_2D_ARGS) {       \
+        static_assert(is_row_major_tile<out_type> && !has_col_major_outer<out_type>);                                  \
+        auto [src, dst] = pack_storage_views(data_im, packed_a);                                                       \
+        spe_im2col_pack_kslice_2d(src, i_stride_bytes, dst, packed_a_stride, i_size, o_size, m_start, m_count, kh, kw, \
+                                  sh, sw, dh, dw, pad_t, pad_l, icg, k_begin, k_count, pad);                           \
+    }
+
+#define SPE_KSLICE_3D_ARGS                                                                                             \
+    in_type data_im, std::array<int64_t, 3> i_stride_bytes, out_type packed_a, std::array<int64_t, 2> packed_a_stride, \
+        std::array<int64_t, 3> i_size, std::array<int64_t, 3> o_size, int64_t m_start, int64_t m_count,                \
+        std::array<int64_t, 3> kernel, std::array<int64_t, 3> strides, std::array<int64_t, 3> dilations,               \
+        std::array<int64_t, 3> pads, int64_t icg, int64_t k_begin, int64_t k_count, const void *pad
+#define OP_DECL_IM2COL_PACK_KSLICE_3D                                                                                  \
+    template <typename in_type, typename out_type>                                                                     \
+    [[gnu::used]] std::enable_if_t<is_pack_storage<in_type, out_type>> spe_im2col_pack_kslice_3d(SPE_KSLICE_3D_ARGS);  \
+    template <typename in_type, typename out_type>                                                                     \
+    inline std::enable_if_t<!is_pack_storage<in_type, out_type>> spe_im2col_pack_kslice_3d(SPE_KSLICE_3D_ARGS) {       \
+        static_assert(is_row_major_tile<out_type> && !has_col_major_outer<out_type>);                                  \
+        auto [src, dst] = pack_storage_views(data_im, packed_a);                                                       \
+        spe_im2col_pack_kslice_3d(src, i_stride_bytes, dst, packed_a_stride, i_size, o_size, m_start, m_count, kernel, \
+                                  strides, dilations, pads, icg, k_begin, k_count, pad);                               \
+    }
+
+// H/W input strides in elements. Output extent is {rows, M blocks, K blocks}.
+#define OP_DECL_DIRECT_CONV2D_PACK                                                                                   \
+    template <class Dst>                                                                                             \
+    void spe_direct_conv2d_pack(const typename Dst::raw_elem_t * data_im, Dst dst, std::array<int64_t, 2> i_size,    \
+                                std::array<int64_t, 2> i_stride, std::array<int64_t, 2> o_start,                     \
+                                std::array<int64_t, 3> o_size, int64_t pad_t, int64_t pad_l, int64_t input_channels, \
+                                const typename Dst::raw_elem_t * pad);
+
+// Copy a spatial tile into dense storage. Input strides are in elements.
+// The input already points at the first of out_channel contiguous channels.
+#define OP_DECL_TILE_CPY_NC                                                                          \
+    template <typename T, size_t rank>                                                               \
+    void spe_tile_cpy_nc(void * in, void * out, void * pad, int64_t in_channel, int64_t out_channel, \
+                         std::array<int64_t, rank> in_size, std::array<int64_t, rank> in_stride,     \
+                         std::array<int64_t, rank> tile_start, std::array<int64_t, rank> tile_size);
+
 namespace scalar {
+OP_DECL_MMT4D_KCHUNK_ACC;
+OP_DECL_DIRECT_CONV2D_KCHUNK_ACC;
+OP_DECL_DENSE_EPILOGUE_FINALIZE;
+OP_DECL_IM2COL_PACK_KSLICE_2D;
+OP_DECL_IM2COL_PACK_KSLICE_3D;
+OP_DECL_DIRECT_CONV2D_PACK;
+OP_DECL_TILE_CPY_NC;
+
 OP_DECL_REDUCE_NC;
 OP_DECL_REDUCE_CN;
 OP_DECL_REDUCE_QUANTIZE_NC;
@@ -968,6 +1050,13 @@ OP_DECL_IM2COL_PACK_2D_V2;
 }  // namespace scalar
 
 namespace rvv {
+OP_DECL_MMT4D_KCHUNK_ACC;
+OP_DECL_DENSE_EPILOGUE_FINALIZE;
+OP_DECL_IM2COL_PACK_KSLICE_2D;
+OP_DECL_IM2COL_PACK_KSLICE_3D;
+OP_DECL_DIRECT_CONV2D_PACK;
+OP_DECL_TILE_CPY_NC;
+
 OP_DECL_REDUCE_NC;
 OP_DECL_REDUCE_CN;
 OP_DECL_REDUCE_QUANTIZE_NC;
@@ -1027,6 +1116,10 @@ OP_DECL_IM2COL_PACK_2D_V2;
 }  // namespace rvv
 
 namespace ime1 {
+OP_DECL_MMT4D_KCHUNK_ACC;
+OP_DECL_DIRECT_CONV2D_KCHUNK_ACC;
+OP_DECL_DENSE_EPILOGUE_FINALIZE;
+
 SPE_DECLARE_DIRECT_V2(spe_direct_conv2d_quantize_v2);
 
 OP_DECL_MMT4D_QUANTIZE_V2;
@@ -1034,6 +1127,11 @@ OP_DECL_MMT4D_ADD_QUANTIZE_V2;
 }  // namespace ime1
 
 namespace ime2 {
+OP_DECL_MMT4D_KCHUNK_ACC;
+OP_DECL_DIRECT_CONV2D_KCHUNK_ACC;
+OP_DECL_DENSE_EPILOGUE_FINALIZE;
+OP_DECL_DIRECT_CONV2D_PACK;
+
 OP_DECL_PATCH_EMBEDDING_PACK_3D_V2;
 OP_DECL_PACK_DNN;
 OP_DECL_UNPACK;

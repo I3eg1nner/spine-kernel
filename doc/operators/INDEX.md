@@ -1,6 +1,6 @@
 # spine-kernel 接口索引
 
-**OpenKernelFormat 0.3**　主库 · C++17 · 75 个内核名
+**OpenKernelFormat 0.3**　主库 · C++17 · 82 个内核名
 
 [按需求选算子](#常用需求) · [按名称查接口](#专题导航) · [最小调用](#最小调用) · [13 个完整示例](#完整示例)
 
@@ -25,7 +25,8 @@
 | [图像展开与还原](#图像展开与还原) · [专题](image_transform.md) | 11 | 11 | 9 | 0 | 4 |
 | [矩阵乘与量化](#矩阵乘与量化) · [专题](matrix.md) | 8 | 8 | 2 | 3 | 7 |
 | [直接卷积与深度卷积](#直接卷积与深度卷积) · [专题](convolution.md) | 7 | 7 | 3 | 1 | 2 |
-| 合计 | 75 | 74 | 55 | 4 | 25 |
+| [分块累加与打包](#分块累加与打包) · [专题](kchunk.md) | 7 | 7 | 6 | 3 | 4 |
+| 合计 | 82 | 81 | 61 | 7 | 29 |
 
 后端列按工厂候选或无工厂接口的直调后端计数。同一接口可有多个后端。可用类型和操作以具体实例为准。
 
@@ -148,6 +149,18 @@
 | [`spe_conv2d_gdw_nc`](convolution.md#spe_conv2d_gdw_nc) | — | scalar、rvv | 直调 | 显式实例 |
 | [`spe_conv2d_dw_pack_weight`](convolution.md#spe_conv2d_dw_pack_weight) | — | scalar | 直调 | 显式实例 |
 | [`spe_conv2d_gdw_pack_weight`](convolution.md#spe_conv2d_gdw_pack_weight) | — | scalar | 直调 | 显式实例 |
+
+### 分块累加与打包
+
+| 内核 | 工厂 | 直调声明 | 工厂候选顺序 | 涉及状态 |
+| --- | --- | --- | --- | --- |
+| [`spe_mmt4d_kchunk_acc`](kchunk.md#spe_mmt4d_kchunk_acc) | — | scalar、rvv、ime1、ime2 | 直调 | 显式实例 |
+| [`spe_direct_conv2d_kchunk_acc`](kchunk.md#spe_direct_conv2d_kchunk_acc) | — | scalar、ime1、ime2 | 直调 | 显式实例 |
+| [`spe_dense_epilogue_finalize`](kchunk.md#spe_dense_epilogue_finalize) | — | scalar、rvv、ime1、ime2 | 直调 | 显式实例 |
+| [`spe_im2col_pack_kslice_2d`](kchunk.md#spe_im2col_pack_kslice_2d) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_im2col_pack_kslice_3d`](kchunk.md#spe_im2col_pack_kslice_3d) | — | scalar、rvv | 直调 | 显式实例 |
+| [`spe_direct_conv2d_pack`](kchunk.md#spe_direct_conv2d_pack) | — | scalar、rvv、ime2 | 直调 | 显式实例 |
+| [`spe_tile_cpy_nc`](kchunk.md#spe_tile_cpy_nc) | — | scalar、rvv | 直调 | 显式实例 |
 
 ## 常用需求
 
