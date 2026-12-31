@@ -36,16 +36,16 @@ kernels on processors with RISC-V Vector (RVV), SpacemiT IME1 or IME2.
 - **Fused operations.** Some INT8 matrix kernels apply compensation, bias,
   scaling and clipping before writing the result.
 
-The [operator index](doc/operators/INDEX.md#专题导航) lists **75 kernel names**.
+The [operator index](doc/operators/INDEX.md#专题导航) lists **82 kernel names**.
 The counts below include each kernel for which the index lists a factory candidate
 or a direct backend entry. A kernel can appear in more than one row.
 
 | Backend | Kernel names | Example operation |
 | :--- | ---: | :--- |
-| **Scalar** | 74 | [Elementwise addition](doc/operators/pointwise.md#spe_binary_2d) |
-| **RVV** | 55 | [Row maximum](doc/operators/reduce.md#spe_reduce_cn) |
-| **IME1** | 4 | [Quantized matrix multiplication](doc/operators/matrix.md#spe_mmt4d_quantize) |
-| **IME2** | 25 | [Tile packing](doc/operators/pack.md#spe_pack_v2) |
+| **Scalar** | 81 | [Elementwise addition](doc/operators/pointwise.md#spe_binary_2d) |
+| **RVV** | 61 | [Row maximum](doc/operators/reduce.md#spe_reduce_cn) |
+| **IME1** | 7 | [Quantized matrix multiplication](doc/operators/matrix.md#spe_mmt4d_quantize) |
+| **IME2** | 29 | [Tile packing](doc/operators/pack.md#spe_pack_v2) |
 
 ## Quickstart
 
@@ -142,7 +142,7 @@ c++ -std=c++17 -O2 -Ibuild/host/install/include build/host/add.cc \
 ## Find an Operator
 
 The operator index for `spine-kernel` [0.5.0](VERSION_NUMBER) is in Simplified Chinese.
-It lists 75 kernel names across 9 topics and includes 13 complete C++17 examples.
+It lists 82 kernel names across 10 topics and includes 13 complete C++17 examples.
 
 [Operator index](doc/operators/INDEX.md#专题导航) · [Common tasks](doc/operators/INDEX.md#常用需求) · [Examples](doc/operators/INDEX.md#完整示例) · [Calling conventions](doc/operators/INDEX.md#调用约定)
 

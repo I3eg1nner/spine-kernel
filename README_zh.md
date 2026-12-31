@@ -31,14 +31,14 @@
 - **内核分派**　工厂函数根据目标核、数据类型和操作选择内核。选择条件不变时，可复用返回的函数。
 - **算子融合**　部分 INT8 矩阵乘内核可在写回结果前完成补偿、加偏置、缩放和裁剪。
 
-[算子索引](doc/operators/INDEX.md#专题导航)收录了 **75 个内核名**。下表按索引中的工厂候选或直调后端计数，同一内核可计入多个后端。
+[算子索引](doc/operators/INDEX.md#专题导航)收录了 **82 个内核名**。下表按索引中的工厂候选或直调后端计数，同一内核可计入多个后端。
 
 | 后端 | 内核名数 | 算子示例 |
 | :--- | ---: | :--- |
-| **Scalar** | 74 | [逐元素加法](doc/operators/pointwise.md#spe_binary_2d) |
-| **RVV** | 55 | [按行求最大值](doc/operators/reduce.md#spe_reduce_cn) |
-| **IME1** | 4 | [量化矩阵乘](doc/operators/matrix.md#spe_mmt4d_quantize) |
-| **IME2** | 25 | [分块打包](doc/operators/pack.md#spe_pack_v2) |
+| **Scalar** | 81 | [逐元素加法](doc/operators/pointwise.md#spe_binary_2d) |
+| **RVV** | 61 | [按行求最大值](doc/operators/reduce.md#spe_reduce_cn) |
+| **IME1** | 7 | [量化矩阵乘](doc/operators/matrix.md#spe_mmt4d_quantize) |
+| **IME2** | 29 | [分块打包](doc/operators/pack.md#spe_pack_v2) |
 
 ## 快速开始
 
@@ -122,7 +122,7 @@ c++ -std=c++17 -O2 -Ibuild/host/install/include build/host/add.cc \
 
 ## 查找算子
 
-`spine-kernel` [0.5.0](VERSION_NUMBER) 的算子索引按 9 个专题收录了 75 个内核名，并提供 13 个完整的 C++17 示例。
+`spine-kernel` [0.5.0](VERSION_NUMBER) 的算子索引按 10 个专题收录了 82 个内核名，并提供 13 个完整的 C++17 示例。
 
 [算子索引](doc/operators/INDEX.md#专题导航) · [常用需求](doc/operators/INDEX.md#常用需求) · [完整示例](doc/operators/INDEX.md#完整示例) · [调用约定](doc/operators/INDEX.md#调用约定)
 
