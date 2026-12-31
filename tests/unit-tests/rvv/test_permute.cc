@@ -74,5 +74,54 @@ REGISTER_RVV_PERMUTE_TEST(F16, _spe_fp16_)
 REGISTER_RVV_PERMUTE_TEST(F32, float)
 REGISTER_RVV_PERMUTE_TEST(I64, int64_t)
 
+// Few columns, many rows (e.g. HWC -> CHW), with packed and padded strides. Padding must stay untouched.
+template <typename data_type> void check_narrow_permute() {
+    auto core_info                                      = SpineCoreInfo();
+    core_info.arch_info.fields.vector_info              = __riscv_vlenb();
+    core_info.arch_info.fields.core_ext_info.fields.rvv = (1 << 0);
+    core_info.arch_info.fields.core_ext_info.fields.ime = 0;
+    auto func = get_spe_permute_function(core_info.arch_info.value, sizeof(data_type));
+    ASSERT_NE(func, nullptr);
+
+    constexpr int64_t   bytes    = sizeof(data_type);
+    constexpr data_type sentinel = static_cast<data_type>(0x5A);
+    for (int64_t n = 1; n <= 18; ++n) {
+        for (int64_t m : { 1, 2, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 257, 1000 }) {
+            for (int64_t in_pad : { 0, 1, 5 }) {
+                for (int64_t out_pad : { 0, 3 }) {
+                    const int64_t          in_cols = n + in_pad, out_cols = m + out_pad;
+                    auto                   in = generateRandomNumbers<data_type>(m * in_cols);
+                    std::vector<data_type> out(n * out_cols + 16, sentinel), ref(out);
+                    for (int64_t i = 0; i < m; ++i) {
+                        for (int64_t j = 0; j < n; ++j) {
+                            ref[j * out_cols + i] = in[i * in_cols + j];
+                        }
+                    }
+                    func(in.data(), 0, { in_cols * bytes, bytes }, out.data(), 0, { out_cols * bytes, bytes }, { m, n },
+                         nullptr);
+                    ASSERT_TRUE(out == ref)
+                        << "m=" << m << " n=" << n << " in_pad=" << in_pad << " out_pad=" << out_pad;
+                }
+            }
+        }
+    }
+}
+
+TEST(RvvPermuteNarrow, X8) {
+    check_narrow_permute<int8_t>();
+}
+
+TEST(RvvPermuteNarrow, X16) {
+    check_narrow_permute<int16_t>();
+}
+
+TEST(RvvPermuteNarrow, X32) {
+    check_narrow_permute<int32_t>();
+}
+
+TEST(RvvPermuteNarrow, X64) {
+    check_narrow_permute<int64_t>();
+}
+
 }  // namespace test
 }  // namespace mlir::speir::spekernel
