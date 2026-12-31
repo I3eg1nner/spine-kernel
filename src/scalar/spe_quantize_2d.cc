@@ -3,7 +3,6 @@
 
 #include "spe_kernel_common_inner.h"
 #include "spe_kernel_cxx.h"
-#include "spe_pointwise_common.h"
 #include <cmath>
 #include <type_traits>
 

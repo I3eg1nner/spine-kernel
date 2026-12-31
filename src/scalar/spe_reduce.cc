@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "spe_reduce_common.h"
+#include "common/spe_reduce.h"
 
 namespace mlir::speir::spekernel::scalar {
 namespace {

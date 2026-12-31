@@ -6,6 +6,7 @@
 #include "spe_kernel_def.h"
 #include "spe_log.h"
 #include "spert_arch_info.h"
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -246,6 +247,45 @@ template <size_t Bytes> struct type_selector {
 constexpr inline bool is_a_ge_zero_and_a_lt_b(int64_t a, int64_t b) {
     return static_cast<uint64_t>(a) < static_cast<uint64_t>(b);
 }
+
+namespace mlir::speir::spekernel::pointwise_detail {
+
+// For byte codes, every nonzero centered value already saturates at 256.
+// Bound the ratio before folding the zero points so that real zero survives
+// cancellation and even a finite scale pair whose quotient overflows FP32.
+inline float RequantizeByteRatio(float in_scale, float out_scale) {
+    return std::min(in_scale / out_scale, 256.f);
+}
+
+// Pointwise view geometry.
+inline bool Empty(int64_t rows, int64_t cols) {
+    if (rows < 0 || cols < 0) {
+        throw std::invalid_argument("negative pointwise extent");
+    }
+    return rows == 0 || cols == 0;
+}
+
+inline int64_t BroadcastExtent(int64_t a, int64_t b) {
+    if (a < 0 || b < 0) {
+        throw std::invalid_argument("negative pointwise extent");
+    }
+    if (a == b) {
+        return a;
+    }
+    if (a == 1) {
+        return b;
+    }
+    if (b == 1) {
+        return a;
+    }
+    throw std::invalid_argument("incompatible pointwise broadcast");
+}
+
+template <typename T> T * Row(void * base, int64_t offset, int64_t stride, int64_t row) {
+    return reinterpret_cast<T *>(static_cast<uint8_t *>(base) + offset + row * stride);
+}
+
+}  // namespace mlir::speir::spekernel::pointwise_detail
 
 #ifdef SPINE_KERNEL_ENABLE_RVV
 #    define RISCV_RVV_INSTANCE(...) __VA_ARGS__

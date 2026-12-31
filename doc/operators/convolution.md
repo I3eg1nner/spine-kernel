@@ -91,7 +91,7 @@ auto conv = get_spe_direct_conv2d_quantize_function_v2<A,B,C>(
 
 ### spe_conv2d_dw_nc_common
 
-固定入口的模板参数为 T、NB、KH、KW、SH、SW、DH、DW、后处理。通用入口将六个几何参数放在输出步长之后，支持非对称窗口和膨胀。固定几何、NB 清单见[实例定义](../../src/spe_depthwise_common.h)。RVV 的 NB 不得超过 `min(128,2*VLEN/元素位宽)`。大于硬件容量时改用匹配的较小分块或 scalar。
+固定入口的模板参数为 T、NB、KH、KW、SH、SW、DH、DW、后处理。通用入口将六个几何参数放在输出步长之后，支持非对称窗口和膨胀。固定几何、NB 清单见[实例定义](../../src/common/spe_depthwise.h)。RVV 的 NB 不得超过 `min(128,2*VLEN/元素位宽)`。大于硬件容量时改用匹配的较小分块或 scalar。
 
 ### spe_conv2d_gdw_nc
 

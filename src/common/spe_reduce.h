@@ -14,7 +14,7 @@
 
 #include "spe_kernel_cxx.h"
 
-#include "spe_window_utils.h"
+#include "common/spe_window_utils.h"
 // Reductions. N is always the reduced axis. C indexes the result vector.
 // NC reads input[ni][ci], CN reads input[ci][ni]. Kernels accept (c, n).
 // The implementation and symbol-retention lists share these instantiations.

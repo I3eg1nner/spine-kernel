@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 SpacemiT. All rights reserved.
 // SPDX-License-Identifier: MIT
 
-#include "spe_direct_conv2d_pack.h"
+#include "spe_kernel_common_inner_v2.h"
 #include "spe_kernel_cxx.h"
 
 namespace mlir::speir::spekernel::scalar {

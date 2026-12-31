@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025 SpacemiT. All rights reserved.
 // SPDX-License-Identifier: MIT
 // Per-tensor ONNX Q: round the normalized value before adding zero point.
+#include "spe_kernel_common_inner.h"
 #include "spe_kernel_cxx.h"
-#include "spe_pointwise_common.h"
 #include <limits>
 #include <riscv_vector.h>
 #include <type_traits>

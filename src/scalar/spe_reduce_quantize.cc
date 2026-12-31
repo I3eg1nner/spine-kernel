@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 SpacemiT. All rights reserved.
 // SPDX-License-Identifier: MIT
 
-#include "spe_reduce_common.h"
+#include "common/spe_reduce.h"
 
 namespace mlir::speir::spekernel::scalar {
 namespace {

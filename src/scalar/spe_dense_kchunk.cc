@@ -5,7 +5,7 @@
 // accumulation, single-shot epilogue finalization (SeqK and Split-K), and
 // fused 2D NHWC im2col + K-slice LHS packing.
 
-#include "spe_kchunk_common.h"
+#include "spe_kernel_common_inner_v2.h"
 
 #include <algorithm>
 #include <array>

@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 SpacemiT. All rights reserved.
 // SPDX-License-Identifier: MIT
-#include "spe_col2im_common.h"
+#include "common/spe_col2im.h"
 #include "spe_kernel_cxx.h"
 #include <algorithm>
 #include <cassert>

@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 SpacemiT. All rights reserved.
 // SPDX-License-Identifier: MIT
 
+#include "spe_kernel_common_inner.h"
 #include "spe_kernel_cxx.h"
-#include "spe_pointwise_common.h"
 
 #include <riscv_vector.h>
 

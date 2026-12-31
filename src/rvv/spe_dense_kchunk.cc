@@ -5,7 +5,7 @@
 // dense accumulation (perm_inner=true FP32/FP16), row-major accumulator
 // epilogue finalization, and vectorized 2D NHWC fused im2col + K-slice pack.
 
-#include "spe_kchunk_common.h"
+#include "spe_kernel_common_inner_v2.h"
 
 #include <riscv_vector.h>
 

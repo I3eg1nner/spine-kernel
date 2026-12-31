@@ -19,12 +19,26 @@
 #include <type_traits>
 #include <vector>
 
-#include "spe_depthwise_common.h"
+#include "common/spe_depthwise.h"
+#include "common/spe_window_utils.h"
 #include "spe_kernel_cxx.h"
-#include "spe_window_utils.h"
 
 namespace mlir::speir::spekernel {
 namespace scalar {
+
+namespace {
+// The epilogue pointers already address the current channel block.
+inline int8_t RequantizeAccumulator(int64_t                              accumulator,
+                                    int64_t                              channel,
+                                    const spe_epilogue_params_t<float> & epilogue) {
+    const auto &  p          = epilogue.parameters;
+    const int64_t correction = p.MMT4D.cols_sum ? p.MMT4D.cols_sum[channel] : 0;
+    const float * bias       = p.AddBias.bias;
+    const float   normalized = static_cast<float>(accumulator + correction) * p.ReQuantAndDeQuant.scale[channel] +
+                             (bias ? bias[channel] : 0.0f);
+    return QuantizeInt8(normalized, p.ReQuantAndDeQuant.zero_point, p.MinMaxClip.min_value, p.MinMaxClip.max_value);
+}
+}  // namespace
 
 template <typename T, size_t nb, size_t epilogue_type>
 inline void spe_conv2d_dw_nc_common(const T * const * input_rows,

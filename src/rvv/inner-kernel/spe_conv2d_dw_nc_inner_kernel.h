@@ -26,8 +26,9 @@
 #include <stdexcept>
 #include <type_traits>
 
+#include "common/spe_depthwise.h"
 #include "spe_depthwise_capacity.h"
-#include "spe_depthwise_common.h"
+#include "spe_depthwise_taps.h"
 #include "spe_kernel_cxx.h"
 
 namespace mlir::speir::spekernel::rvv {

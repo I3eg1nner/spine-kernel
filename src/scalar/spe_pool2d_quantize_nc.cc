@@ -3,8 +3,8 @@
 #include <algorithm>
 #include <type_traits>
 
+#include "common/spe_window_utils.h"
 #include "spe_kernel_cxx.h"
-#include "spe_window_utils.h"
 
 namespace mlir::speir::spekernel::scalar {
 

@@ -27,7 +27,7 @@
 #ifdef SPINE_KERNEL_TEST_RVV
 #    include <riscv_vector.h>
 #endif
-#include "spe_window_utils.h"
+#include "common/spe_window_utils.h"
 
 namespace {
 
