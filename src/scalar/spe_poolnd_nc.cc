@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 SpacemiT. All rights reserved.
 // SPDX-License-Identifier: MIT
+#include "common/spe_window_utils.h"
 #include "spe_kernel_cxx.h"
-#include "spe_window_utils.h"
 #include <algorithm>
 #include <cassert>
 #include <limits>

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 SpacemiT. All rights reserved.
 // SPDX-License-Identifier: MIT
+#include "common/spe_col2im.h"
 #include "floating_tile.h"
-#include "spe_col2im_common.h"
 #include "spe_kernel_cxx.h"
 
 namespace mlir::speir::spekernel::rvv {

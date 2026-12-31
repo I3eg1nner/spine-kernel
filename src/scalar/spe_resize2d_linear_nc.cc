@@ -14,8 +14,8 @@
 #include <cstdint>
 #include <type_traits>
 
+#include "common/spe_resize.h"
 #include "spe_kernel_cxx.h"
-#include "spe_resize_common.h"
 
 namespace mlir::speir::spekernel {
 namespace scalar {

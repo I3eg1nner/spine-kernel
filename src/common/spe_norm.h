@@ -88,22 +88,4 @@ template <typename T> struct NormPolicy<NormKind::kLayer, T> : NormPolicy<NormKi
     }
 };
 
-// Address traversal is independent of the exact tensor narrowing sequence.
-template <NormKind kind, typename InT>
-inline float NormalizeValue(float value, const NormStatistics & statistics, float gamma, float beta, bool has_beta) {
-    using Policy = NormPolicy<kind, InT>;
-    if constexpr (Policy::center_value) {
-        value -= statistics.mean;
-    }
-    value *= statistics.normalizer;
-    if constexpr (Policy::round_normalized) {
-        value = float(InT(value));
-    }
-    value *= gamma;
-    if (has_beta) {
-        value += beta;
-    }
-    return value;
-}
-
 }  // namespace mlir::speir::spekernel::norm_detail

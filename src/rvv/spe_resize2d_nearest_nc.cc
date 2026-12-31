@@ -11,7 +11,7 @@
 #include <cstdint>
 
 #include "spe_kernel_cxx.h"
-#include "spe_resize_common.h"
+#include "spe_resize_stepper.h"
 
 namespace mlir::speir::spekernel::rvv {
 namespace {

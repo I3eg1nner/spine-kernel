@@ -1,14 +1,32 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 SpacemiT. All rights reserved.
 // SPDX-License-Identifier: MIT
 
+#include "common/spe_norm.h"
 #include "spe_kernel_cxx.h"
-#include "spe_norm_common.h"
 #include <cassert>
 #include <type_traits>
 
 namespace mlir::speir::spekernel::scalar {
 namespace {
 using namespace norm_detail;
+
+// Address traversal is independent of the exact tensor narrowing sequence.
+template <NormKind kind, typename InT>
+inline float NormalizeValue(float value, const NormStatistics & statistics, float gamma, float beta, bool has_beta) {
+    using Policy = NormPolicy<kind, InT>;
+    if constexpr (Policy::center_value) {
+        value -= statistics.mean;
+    }
+    value *= statistics.normalizer;
+    if constexpr (Policy::round_normalized) {
+        value = float(InT(value));
+    }
+    value *= gamma;
+    if (has_beta) {
+        value += beta;
+    }
+    return value;
+}
 
 template <typename T> float LoadChannel(const int8_t * base, int64_t index, int64_t stride) {
     return float(*reinterpret_cast<const T *>(base + index * stride));

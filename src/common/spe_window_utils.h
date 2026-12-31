@@ -71,20 +71,6 @@ inline int8_t QuantizeInt8(float normalized, int32_t zero_point, int32_t minimum
     return static_cast<int8_t>(std::min(std::max(shifted, lower), upper));
 }
 
-// The epilogue pointers already address this call's channel block. Dense
-// callers use byte block strides to select that block; DW/MV index its lanes.
-inline int8_t RequantizeAccumulator(int64_t                                                      accumulator,
-                                    int64_t                                                      channel,
-                                    const mlir::speir::spekernel::spe_epilogue_params_t<float> & epilogue,
-                                    const float * bias_override = nullptr) {
-    const auto &  p          = epilogue.parameters;
-    const int64_t correction = p.MMT4D.cols_sum ? p.MMT4D.cols_sum[channel] : 0;
-    const float * bias       = bias_override ? bias_override : p.AddBias.bias;
-    const float   normalized = static_cast<float>(accumulator + correction) * p.ReQuantAndDeQuant.scale[channel] +
-                             (bias ? bias[channel] : 0.0f);
-    return QuantizeInt8(normalized, p.ReQuantAndDeQuant.zero_point, p.MinMaxClip.min_value, p.MinMaxClip.max_value);
-}
-
 // PoolND and reduction final conversion.
 // Only the final integer rounding is mode independent. Normalization retains
 // the caller's floating environment, as in existing SPE average kernels.

@@ -7,7 +7,7 @@
 // share the standard folded TileLayout<R<2>, C<4>, R<4>, C<4>> accumulator
 // view (512 B per 8x16 micro-tile matching v16..v31) and reuse upstream macros.
 
-#include "spe_kchunk_common.h"
+#include "spe_kernel_common_inner_v2.h"
 
 #include <algorithm>
 #include <array>

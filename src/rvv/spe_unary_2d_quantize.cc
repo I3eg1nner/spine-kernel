@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025 SpacemiT. All rights reserved.
 // SPDX-License-Identifier: MIT
+#include "spe_kernel_common_inner.h"
 #include "spe_kernel_cxx.h"
-#include "spe_pointwise_common.h"
 #include "spe_pointwise_rvv_utils.h"
 #include "spe_unary_quantize_inner_kernel.h"
 
 #include <cfenv>
+#include <cmath>
+#include <limits>
 
 namespace mlir::speir::spekernel::rvv {
 using namespace mlir::speir::spekernel;
@@ -13,6 +15,33 @@ using namespace pointwise_detail;
 namespace geometry = mlir::speir::spekernel::pointwise_detail;
 
 namespace {
+inline constexpr int64_t kUnaryQuantizeAutoLookup  = 1;
+inline constexpr int64_t kUnaryQuantizeForceLookup = 2;
+
+inline bool UnaryQuantizeUsesLookup(spekernel::spe_unary_op op,
+                                    int64_t                 precision_mode,
+                                    int64_t                 rows,
+                                    int64_t                 columns,
+                                    int64_t                 vector_bytes) {
+    if (vector_bytes != 128) {
+        return false;
+    }
+    if (precision_mode == kUnaryQuantizeForceLookup) {
+        return true;
+    }
+    if (precision_mode != kUnaryQuantizeAutoLookup) {
+        return false;
+    }
+    if (columns >= 512) {
+        return true;
+    }
+    // Swish amortizes a single table over the whole rectangle. Ordinary
+    // Swish processes one e8,m1 vector of elements per arithmetic iteration.
+    constexpr int64_t min_vector_work = 8;
+    const int64_t     vectors_per_row = 1 + (columns - 1) / vector_bytes;
+    return op == spekernel::spe_unary_op::Swish && rows >= 1 + (min_vector_work - 1) / vectors_per_row;
+}
+
 // Index by the input byte itself. Signed codes 0x80..0xff are sign-extended
 // when building the table, so the hot loop is identical for I8 and U8.
 template <typename T, spe_unary_op Op>

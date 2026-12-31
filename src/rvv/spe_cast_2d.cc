@@ -3,8 +3,8 @@
 // Source and destination have independent byte row pitches.
 
 #include "spe_cast_inner_kernel.h"
+#include "spe_kernel_common_inner.h"
 #include "spe_kernel_cxx.h"
-#include "spe_pointwise_common.h"
 
 #include <riscv_vector.h>
 

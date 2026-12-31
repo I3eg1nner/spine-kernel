@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 SpacemiT. All rights reserved.
 // SPDX-License-Identifier: MIT
 
+#include "common/spe_reduce.h"
 #include "quantized_average.h"
-#include "spe_reduce_common.h"
 
 namespace mlir::speir::spekernel::rvv {
 namespace {

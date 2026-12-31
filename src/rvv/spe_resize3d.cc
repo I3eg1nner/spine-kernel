@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 SpacemiT. All rights reserved.
 // SPDX-License-Identifier: MIT
-#include "spe_resize_common.h"
+#include "common/spe_resize.h"
 #include <cmath>
 #include <riscv_vector.h>
 #include <type_traits>

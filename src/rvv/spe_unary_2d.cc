@@ -3,8 +3,8 @@
 // Migrated from spine-kernel spe_unary_f32.cc / spe_unary_f16.cc.
 // Row kernels preserve byte pitches; config preparation is per call.
 
+#include "spe_kernel_common_inner.h"
 #include "spe_kernel_cxx.h"
-#include "spe_pointwise_common.h"
 #include "spe_pointwise_rvv_utils.h"
 #include "spe_unary_inner_kernel.h"
 #include <cmath>

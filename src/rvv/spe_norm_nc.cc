@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 SpacemiT. All rights reserved.
 // SPDX-License-Identifier: MIT
 
+#include "common/spe_norm.h"
 #include "spe_kernel_cxx.h"
-#include "spe_norm_common.h"
 #include "spe_normalization_rvv_utils.h"
 #include <cassert>
 #include <type_traits>
