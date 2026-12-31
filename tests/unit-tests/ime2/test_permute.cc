@@ -134,7 +134,7 @@ INSTANTIATE_TEST_SUITE_P(SPINETEST,
                          ::testing::ValuesIn(ime2_generate_permute_cases_x32()),
                          ime2_generate_permute_cases_x32_name);
 
-// Shapes without an IME2 kernel fall back to RVV. Padding must stay untouched.
+// Most of these shapes fall back to RVV. Padding must stay untouched.
 template <typename data_type> void check_ime2_narrow_permute() {
     auto core_info                                      = SpineCoreInfo();
     core_info.arch_info.fields.vector_info              = __riscv_vlenb();
@@ -146,7 +146,7 @@ template <typename data_type> void check_ime2_narrow_permute() {
     constexpr int64_t   bytes    = sizeof(data_type);
     constexpr data_type sentinel = static_cast<data_type>(0x5A);
     for (int64_t n = 1; n <= 9; ++n) {
-        for (int64_t m : { 1, 7, 8, 31, 32, 33, 64, 100, 257 }) {
+        for (int64_t m : { 1, 7, 8, 16, 31, 32, 33, 64, 100, 257 }) {
             for (int64_t pad : { 0, 3 }) {
                 const int64_t          in_cols = n + pad, out_cols = m + pad;
                 auto                   in = generateRandomNumbers<data_type>(m * in_cols);

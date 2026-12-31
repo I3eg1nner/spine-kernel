@@ -127,7 +127,8 @@ void spe_permute<4>(MEMREF_ARGDEF_STRIDEN_CXX(uint8_t, in, 2),
         _spe_permute_x32_m32n16_ime2(in_ptr, out_ptr, out_stride[0]);
         return;
     }
-    if (in_size[0] == 16 && in_stride[0] == (in_size[1] * in_stride[1]) &&
+    // With fewer than 8 columns the RVV fallback is faster.
+    if (in_size[0] == 16 && in_size[1] > 7 && in_stride[0] == (in_size[1] * in_stride[1]) &&
         out_stride[0] == (int64_t) (in_size[0] * sizeof(int32_t))) {
         auto * in_ptr  = reinterpret_cast<uint8_t *>(in) + in_offset;
         auto * out_ptr = reinterpret_cast<uint8_t *>(out) + out_offset;
