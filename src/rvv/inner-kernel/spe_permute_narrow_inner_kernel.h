@@ -125,9 +125,10 @@ SPE_PERMUTE_PACKED_2_4(32, 64)
 
 #undef SPE_PERMUTE_PACKED_2_4
 
-// Bit q is set when q % 3 == 0, 1 or 2, reading from byte offset 0, 1 or 2. Covers VLEN up to 8192 for e16.
-inline constexpr auto kSpePermuteMod3Mask = [] {
-    std::array<uint8_t, 66> mask{};
+// Bit q is set when q % 3 == 0, 1 or 2, reading from byte offset 0, 1 or 2.
+inline constexpr int64_t kSpePermuteMod3MaxVl = 512;
+inline constexpr auto    kSpePermuteMod3Mask  = [] {
+    std::array<uint8_t, kSpePermuteMod3MaxVl / 8 + 2> mask{};
     for (size_t i = 0; i < mask.size(); ++i) {
         mask[i] = i % 3 == 0 ? 0x49 : (i % 3 == 1 ? 0x92 : 0x24);
     }
@@ -143,7 +144,7 @@ inline constexpr auto kSpePermuteMod3Mask = [] {
         auto *        out0 = reinterpret_cast<uint##BITS##_t *>(out);                                              \
         auto *        out1 = reinterpret_cast<uint##BITS##_t *>(out + out_stride);                                 \
         auto *        out2 = reinterpret_cast<uint##BITS##_t *>(out + 2 * out_stride);                             \
-        const int64_t vl   = __riscv_vsetvlmax_e##BITS##m1();                                                      \
+        const int64_t vl   = std::min<int64_t>(__riscv_vsetvlmax_e##BITS##m1(), kSpePermuteMod3MaxVl);             \
         int64_t       m    = 0;                                                                                    \
         if (rows >= vl) {                                                                                          \
             const auto    id   = __riscv_vid_v_u##BITS##m1(vl);                                                    \
