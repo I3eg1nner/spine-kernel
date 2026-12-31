@@ -61,8 +61,16 @@ template <typename T, int64_t MB, int64_t NB, int64_t KB, bool HP> void VerifyMm
         nullptr);
 
     constexpr int64_t elem = sizeof(T);
-    for (const auto & shape : std::array<std::array<int64_t, 3>, 4>{
-             { { 1, 1, 1 }, { MB - 1, NB - 1, KB - 1 }, { MB, NB, KB }, { MB + 3, NB + 5, 2 * KB + 1 } }
+    for (const auto & shape : std::array<std::array<int64_t, 3>, 9>{
+             { { 1, 1, 1 },
+              { MB - 1, NB - 1, KB - 1 },
+              { MB, NB, KB },
+              { MB + 3, NB + 5, 2 * KB + 1 },
+              { 2, NB + 1, 4 * KB },
+              { 3, NB - 1, 4 * KB + 1 },
+              { 4, NB, 7 * KB },
+              { MB + 1, NB + 3, 8 * KB },
+              { MB + 4, NB + 1, 8 * KB + 1 } }
     }) {
         const auto [m, n, k] = shape;
         SCOPED_TRACE(::testing::Message()
