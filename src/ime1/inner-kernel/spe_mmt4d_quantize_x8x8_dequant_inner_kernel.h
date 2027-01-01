@@ -133,6 +133,8 @@ static inline void _spe_mmt4d_quantize_s8s8f32_m8n16k8_exact_dq_colrow_bias_clip
         // the first 32 bytes of each 64-byte packed tile. Each pair v16:v17,
         // v18:v19, v20:v21, v22:v23 accumulates four adjacent columns.
         // Keep the single-row path separate to minimize decode latency.
+        // Callers pass 1 <= mr <= 8: spe_mmt4d_quantize_v2 returns for m <= 0 and derives
+        // mr from std::min(m - mi, mb), so no zero-row tile reaches this kernel.
         "li                   t0, 1                            \n\t"
         "bne                  %[mr], t0, L_dq1_multi%=         \n\t"
         MMT4D_QUANTIZE_M8N16K8_SMALLM_COMPUTE_S8(dq1)
