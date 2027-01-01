@@ -414,4 +414,39 @@ TEST(SpeReduceAllTest, IntegerMeanUsesExactSumAcrossAccumulatorLimit_Full) {
     CheckWideAverage<uint16_t>();
 }
 
+TEST(SpeReduceMaxCnTest, F32FindsMaxAtSegmentEndAndTail) {
+    // The CN horizontal reduction runs over the first segment's VL and keeps
+    // the tail partials for the final reduction. Use the actual VLMAX of the
+    // FP32 m4 type (via vsetvl) so the boundary check also holds on hardware
+    // with a wider vector unit (e.g. VLEN=1024 -> VLMAX=128).
+    constexpr int64_t bytes = sizeof(float);
+#if defined(SPINE_KERNEL_TEST_RVV)
+    const int64_t vlmax = static_cast<int64_t>(__riscv_vsetvlmax_e32m4());
+#else
+    const int64_t vlmax = 32;  // scalar-only build: any positive boundary
+#endif
+    const auto check = [](int64_t n, int64_t max_index, float value) {
+        std::vector<float> input(n, -1.0f);
+        input[max_index] = value;
+        float scalar_out = 0;
+        sk::scalar::spe_reduce_cn<float, float, spe_reduce_op::ReduceMax>(
+            input.data(), 0, std::array<int64_t, 2>{ n * bytes, bytes }, &scalar_out, 0,
+            std::array<int64_t, 2>{ bytes, bytes }, 1, n);
+        EXPECT_FLOAT_EQ(scalar_out, value);
+#ifdef SPINE_KERNEL_TEST_RVV
+        float rvv_out = 0;
+        sk::rvv::spe_reduce_cn<float, float, spe_reduce_op::ReduceMax>(
+            input.data(), 0, std::array<int64_t, 2>{ n * bytes, bytes }, &rvv_out, 0,
+            std::array<int64_t, 2>{ bytes, bytes }, 1, n);
+        EXPECT_FLOAT_EQ(rvv_out, value);
+#endif
+    };
+    // Maximum at the last lane of the first segment.
+    for (int64_t n : { vlmax - 1, vlmax, vlmax + 1 }) {
+        check(n, std::min<int64_t>(n, vlmax) - 1, 7.0f);
+    }
+    // Maximum in the tail strip (only present when n > vlmax).
+    check(vlmax + 1, vlmax, 8.0f);
+}
+
 }  // namespace
