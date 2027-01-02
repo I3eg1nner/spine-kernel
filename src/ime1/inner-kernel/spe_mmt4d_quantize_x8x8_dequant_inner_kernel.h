@@ -140,7 +140,9 @@ static inline void _spe_mmt4d_quantize_s8s8f32_m8n16k8_exact_dq_colrow_bias_clip
         : [a] "r"(lhs), [b] "r"(rhs), [k] "r"(kc), [ldc] "r"(k), [nb] "r"(valid_n), [mr] "r"(valid_m),
           [ld_acc] "r"(acc_stride), [colsum] "r"(cols_sum), [scale] "r"(scale), [bias] "r"(bias), [out_zp] "f"(zp_f32),
           [fmax] "f"(max_f), [fmin] "f"(min_f), [out_stride1] "r"(out_stride), [out] "r"(out), [row_sum] "r"(rows_sum)
-        : "cc", "memory", "t0", "t1", "t2", "t3", "t4", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8");
+        : "cc", "memory", "t0", "t1", "t2", "t3", "t4", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "v0", "v1",
+          "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18",
+          "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31");
 }
 
 static inline __attribute__((noinline)) void _spe_mmt4d_quantize_s8s8f32_m8n16k8_exact_dq_colrow_bias_clip_smallm(
